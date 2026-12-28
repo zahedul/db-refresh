@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 
-use crate::aws::s3::{DumpFile, SearchRequest, search_dump_files};
+use crate::aws::s3::{DumpFile, SearchRequest, SearchResult, search_dump_files};
 use crate::database::credentials::unlock_password;
 use crate::database::target::{DatabaseTarget, DumpSource};
 use crate::dump_name::add_group_prefix;
@@ -194,7 +194,6 @@ fn choose_refresh(settings: &Settings, target: &DatabaseTarget, dump: &DumpFile)
     }
 }
 
-/// Newest dump in the source (search results are sorted newest first).
 async fn find_latest_dump(source: &DumpSource) -> Result<Option<DumpFile>, AppError> {
     let request = SearchRequest {
         profile: source.profile.clone(),
@@ -202,7 +201,17 @@ async fn find_latest_dump(source: &DumpSource) -> Result<Option<DumpFile>, AppEr
         prefix: source.folder_prefix.clone(),
         name_filter: source.name_filter.clone(),
     };
-    let result = search_dump_files(request).await?;
+    pick_latest_dump(search_dump_files(request).await?)
+}
+
+/// Newest dump of a search (its results are sorted newest first).
+fn pick_latest_dump(result: SearchResult) -> Result<Option<DumpFile>, AppError> {
+    // S3 lists by name, not date: the newest dump may be among the files not reached.
+    if result.is_truncated {
+        return Err(AppError::TooManyObjects {
+            location: result.request.s3_location(),
+        });
+    }
     Ok(result.dump_files.into_iter().next())
 }
 
@@ -225,6 +234,43 @@ fn choose_refresh_file_name(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn search_result(keys: &[&str], is_truncated: bool) -> SearchResult {
+        SearchResult {
+            request: SearchRequest {
+                profile: "default".to_string(),
+                bucket: "my-bucket".to_string(),
+                prefix: "backups/".to_string(),
+                name_filter: String::new(),
+            },
+            dump_files: keys
+                .iter()
+                .map(|key| DumpFile {
+                    key: key.to_string(),
+                    size_bytes: 1,
+                    last_modified_epoch_secs: None,
+                })
+                .collect(),
+            is_truncated,
+        }
+    }
+
+    #[test]
+    fn latest_dump_is_the_first_of_a_complete_search() {
+        let latest = pick_latest_dump(search_result(&["new.dump", "old.dump"], false));
+        assert_eq!(latest.unwrap().unwrap().key, "new.dump");
+        assert_eq!(pick_latest_dump(search_result(&[], false)), Ok(None));
+    }
+
+    #[test]
+    fn incomplete_search_has_no_latest_dump() {
+        assert_eq!(
+            pick_latest_dump(search_result(&["maybe.dump"], true)),
+            Err(AppError::TooManyObjects {
+                location: "s3://my-bucket/backups/".to_string()
+            })
+        );
+    }
 
     #[test]
     fn refresh_file_name_reuses_earlier_name_then_adds_prefix() {

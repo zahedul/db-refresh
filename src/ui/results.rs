@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 use dioxus::prelude::*;
 
-use crate::aws::s3::{DumpFile, SearchResult, find_latest_file_per_group};
-use crate::constants::{DUMP_FILES_PER_PAGE, S3_FOLDER_SEPARATOR};
+use crate::aws::s3::{DumpFile, SearchResult};
+use crate::constants::{DUMP_FILES_PER_PAGE, MAX_SCANNED_OBJECTS, S3_FOLDER_SEPARATOR};
 use crate::format::{
     format_count, format_relative_age, format_size, format_utc_timestamp, read_current_epoch_secs,
 };
@@ -124,7 +124,7 @@ fn DumpFileList(result: SearchResult, downloads: DownloadJobs) -> Element {
         return rsx! { p { class: "muted", "No matching files in {location}." } };
     }
 
-    let latest_keys = find_latest_file_per_group(&result.dump_files);
+    let latest_keys = result.latest_keys();
     let groups: BTreeSet<&str> = result
         .dump_files
         .iter()
@@ -176,7 +176,9 @@ fn DumpFileList(result: SearchResult, downloads: DownloadJobs) -> Element {
             }
         }
         if result.is_truncated {
-            p { class: "warning", "Stopped after scanning 50,000 objects. Pick a narrower folder." }
+            p { class: "warning",
+                "Stopped after scanning {format_count(MAX_SCANNED_OBJECTS)} objects, so newer dumps may be missing. Pick a narrower folder."
+            }
         }
         div { class: "dump-list {list_view.css_class()}",
             for file in matching_files.into_iter().take(shown_count) {
