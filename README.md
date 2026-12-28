@@ -45,7 +45,7 @@ End-user documentation lives in [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) and i
 ### Find dumps in S3
 - **AWS profile picker** — reads profiles from `~/.aws/config` and `~/.aws/credentials`, including SSO profiles; `default` is pre-selected.
 - **Folder browser** — browse a bucket's "folders" (S3 common prefixes) in a popover with breadcrumbs and a filter; loads the root as soon as the bucket is entered.
-- **Search** — lists `.dump` objects under the chosen folder, optionally filtered by name; newest first, 10 at a time with *Show more / Show all*; stops after 50,000 objects on huge buckets.
+- **Search** — lists `.dump` objects under the chosen folder, optionally filtered by name; newest first, 10 at a time with *Show more / Show all*; stops after 50,000 objects on huge buckets, and then marks no dump as latest.
 - **Smart list** — file size, relative age ("6h ago", exact UTC time on hover), **Latest** badge per dump group, coloured group tags (e.g. `PROD`, `STG` from `prod_…`/`stg_…` file names), filter chips per group, and **✓ On disk** for files already downloaded.
 - **Remembers your choices** — profile, bucket and folder survive restarts.
 
@@ -68,7 +68,6 @@ End-user documentation lives in [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) and i
   - **Drop the dump's schemas** (default) — reads the schemas from the dump's table of contents and runs `DROP SCHEMA … CASCADE` for each in **one transaction** (all or nothing), then restores. Exact copy of those schemas, other schemas kept, no `CREATEDB` needed.
   - **Recreate the database** — terminates other sessions, `DROP DATABASE` + `CREATE DATABASE`, then restores. Checks `CREATEDB` first, so a database is never dropped without being re-created.
   - **Replace objects** — plain `pg_restore --clean`; kept for users who can do neither. (With local leftovers it can fail on dependencies and leave old and new rows mixed — the reason it is no longer the default.)
-  - Settings saved with the former on/off switch migrate automatically.
 
 ### Restore ("sync")
 - **Pick any dump** — downloaded dumps, or any `.dump` file via the native file picker; the matching database is selected automatically from the file-name prefix.
@@ -80,7 +79,7 @@ End-user documentation lives in [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) and i
 - **Keeps running** when you switch tabs.
 
 ### One-click "Refresh latest"
-- Finds the newest dump in a database's source, shows exactly what will happen (download or already on disk, target database), then downloads if needed and restores — one job, one progress view, one Cancel.
+- Finds the newest dump in a database's source, shows exactly what will happen (download or already on disk, target database), then downloads if needed and restores — one job, one progress view, one Cancel. If the source is too large to list completely, it asks for a narrower folder instead of guessing.
 
 ### App experience
 - Three tabs: **Download**, **Sync database**, **Help** (the user guide, rendered from Markdown, works offline).
@@ -155,7 +154,7 @@ The crate is one binary split into **domain modules** (no UI code, unit-tested) 
 | `aws::s3_path` | Pure helpers for prefixes: breadcrumbs, display paths, folder names. |
 | `aws::download` | Parallel ranged downloader, `PartialFile` (RAII: deletes itself unless finished), progress maths. |
 | `database::target` | `DatabaseTarget` and `DumpSource` models, validation, prefix-based target suggestion. |
-| `database::credentials` | Keychain save / load / delete, with lazy migration from the app's former service name. |
+| `database::credentials` | Keychain save / load / delete, all in one shared Keychain item; passwords saved by older versions as one item per database are moved into it on first use. |
 | `database::owner_auth` | Touch ID prompt (`LAContext` device-owner policy) bridged to async with a oneshot channel. |
 | `database::connection_url` | `postgres://` URL parser for Quick fill. |
 | `database::restore` | Runs the embedded script, process-group cancel, `test_connection`, phase markers, ignored-error parsing. |
@@ -169,7 +168,8 @@ The crate is one binary split into **domain modules** (no UI code, unit-tested) 
 
 | Module | Responsibility |
 |---|---|
-| `main.rs` | Window configuration, `App` root, settings autosave effect, tab bar. |
+| `lib.rs` | `run()`: logging and window configuration (`main.rs` only calls it). |
+| `ui::app` | `App` root, settings autosave effect, unreadable-settings warning, tab bar. |
 | `ui::app_context` | `AppContext` — a `Copy` struct of signals (view, settings, selection, restore state, log) shared with `use_context`. |
 | `ui::connect`, `profile_picker`, `folder_browser` | *S3 source* panel and its popover pickers. |
 | `ui::results`, `download_dialog`, `downloads`, `jobs` | Backups list, rename dialog, download orchestration and the Downloads panel. |
@@ -192,9 +192,9 @@ The crate is one binary split into **domain modules** (no UI code, unit-tested) 
 
 | Data | Location | Notes |
 |---|---|---|
-| Settings (profile, bucket, folder, database targets, download index) | `~/Library/Application Support/db-refresh/settings.json` | No secrets. Written atomically. |
+| Settings (profile, bucket, folder, database targets, download index) | `~/Library/Application Support/db-refresh/settings.json` | No secrets. Written atomically. An unreadable file is kept as `settings.unreadable-<time>.json`, never overwritten. |
 | Database passwords | macOS Keychain, service `dev.dbrefresh.app`, account = target id | Optional; encrypted by macOS. |
-| Downloaded dumps | `~/Downloads` by default; any folder via **Change…** (saved as `custom_download_folder`) | Partial downloads end in `.part`. |
+| Downloaded dumps | `~/Downloads` by default; any folder via the **Save to** button (saved as `custom_download_folder`) | Partial downloads end in `.part`. |
 | AWS credentials | Your existing `~/.aws` files / SSO cache | Read via the AWS credential chain; never copied. |
 
 - Passwords are passed to `psql`/`pg_restore` only through the **child process environment**, never on a command line (visible in `ps`).
@@ -265,7 +265,7 @@ The script builds with the optimised release profile (thin LTO, single codegen u
 
 Tests follow the Rust convention: **unit tests** live next to the code in `#[cfg(test)] mod tests` (so they can test private helpers), and **integration tests** live in `tests/` and use only the public library API.
 
-`cargo test` runs **84 unit tests** and the integration tests in `tests/restore.rs`, covering the logic that is easy to get subtly wrong:
+`cargo test` runs **97 unit tests** and the integration tests in `tests/restore.rs`, covering the logic that is easy to get subtly wrong:
 
 - AWS profile parsing (named profiles, SSO sessions, malformed headers).
 - Search helpers: name filters, newest-first sorting, latest-per-group, folder placeholders.
@@ -273,7 +273,7 @@ Tests follow the Rust convention: **unit tests** live next to the code in `#[cfg
 - Restore: embedded script arguments and markers, phase detection, ignored-error parsing, result classification (`exit 1` + ignored errors = partial success), log trimming that keeps errors.
 - A real run of the embedded script against a missing dump (verifies the bash wiring end to end).
 - `tests/restore.rs`: runs the real restore script (always), plus PostgreSQL tests for drop-schemas and recreate mode that run on request against a throwaway server — see the instructions at the top of that file (`cargo test --test restore -- --ignored`).
-- Connection-URL parsing (escaping, IPv6, rejection), target validation and suggestion, settings round-trip and defaults, data migration, file-name rules, formatting, and the user guide rendering without web links.
+- Connection-URL parsing (escaping, IPv6, rejection), target validation and suggestion, settings round-trip, defaults and unreadable files, file-name rules, formatting, and the user guide rendering without web links.
 
 Network, Keychain and database operations are verified manually in the app (they need real AWS access and a PostgreSQL server).
 

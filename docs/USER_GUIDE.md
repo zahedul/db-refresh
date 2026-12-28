@@ -107,7 +107,7 @@ Click **↓ Download** on a dump. A dialog opens:
 
 Click **Download**. The **Downloads** panel at the bottom shows progress, speed and time left. You can **Cancel**, **Retry**, **Show in Finder**, or go straight to restoring with **⇄ Sync to database…**.
 
-Files are saved in your **Downloads** folder by default. To use another folder, click **Change…** next to the folder in the **Downloads** panel or in the download dialog; **Use Downloads** switches back.
+Files are saved in your **Downloads** folder by default. To use another folder, click the folder button after **Save to**, in the **Downloads** panel or in the download dialog. **↺** next to it switches back to Downloads.
 
 ---
 
@@ -146,7 +146,7 @@ Shortcut: **⇄ Sync…** on a downloaded dump in the Backups list opens this sc
 |---|---|
 | Bucket, folder, databases (no passwords) | `~/Library/Application Support/db-refresh/settings.json` |
 | Database passwords | macOS **Keychain** (encrypted), under `dev.dbrefresh.app` |
-| Downloaded dumps | `~/Downloads` by default, or the folder you chose with **Change…** |
+| Downloaded dumps | `~/Downloads` by default, or the folder you chose with **Save to** |
 
 Nothing is sent anywhere except to your S3 bucket (to list and download) and your database (to restore). Passwords are only given to the PostgreSQL tools while they run.
 
@@ -162,6 +162,12 @@ Check the bucket name, and that your profile has access to it. For region errors
 
 **"… was replaced in S3 while downloading"**
 A new backup was uploaded under the same name during your download, so the app stopped rather than mix two versions. Download it again.
+
+**"… holds too many files to be sure which dump is the newest"**
+**Refresh latest** looks through at most 50,000 files, and S3 doesn't list them by date. Edit the database and choose a narrower **Folder** under **One-click refresh**. **Name contains** doesn't help here.
+
+**"Your saved settings could not be read"**
+The settings file was damaged, so the app started with defaults. The message says where the old file was kept. Add your databases again, or quit the app, repair that file and rename it back to `settings.json`. If the message says the file could not be set aside, changes are not saved until you fix or move it and reopen the app.
 
 **Downloads are slow**
 DB Refresh fetches 8 parts of a dump at once. If it's still slow, the limit is usually your network or VPN - try without the VPN if your setup allows it.
