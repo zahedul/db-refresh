@@ -10,7 +10,7 @@ use aws_sdk_s3::types::Object;
 
 use crate::aws::s3_path::contains_ignoring_case;
 use crate::constants::{MAX_FOLDER_LIST_PAGES, MAX_SCANNED_OBJECTS, S3_FOLDER_SEPARATOR};
-use crate::dump_name::extract_dump_group;
+use crate::dump_name::{extract_dump_group, has_dump_extension};
 use crate::error::AppError;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -46,8 +46,8 @@ pub struct DumpFile {
 impl DumpFile {
     fn from_s3_object(object: &Object) -> Option<Self> {
         let key = object.key()?;
-        // Keys ending in '/' are "folder" placeholders, not files.
-        if key.ends_with('/') {
+        // Keys ending in '/' are "folder" placeholders; checksums and logs often sit next to dumps.
+        if key.ends_with('/') || !has_dump_extension(key) {
             return None;
         }
         Some(Self {
@@ -373,6 +373,14 @@ mod tests {
             DumpFile::from_s3_object(&file).map(|f| f.size_bytes),
             Some(42)
         );
+    }
+
+    #[test]
+    fn other_files_next_to_a_dump_are_not_dump_files() {
+        for key in ["backups/prod.dump.sha256", "backups/restore.log"] {
+            let object = Object::builder().key(key).size(42).build();
+            assert_eq!(DumpFile::from_s3_object(&object), None, "{key}");
+        }
     }
 
     #[test]
