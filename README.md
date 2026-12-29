@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="icons/icon.png" width="112" alt="DB Refresh icon">
+  <img src="icons/icon.png" width="112" alt="Decant icon">
 </p>
 
-<h1 align="center">DB Refresh</h1>
+<h1 align="center">Decant</h1>
 
 <p align="center">
-  A native macOS app that finds PostgreSQL dumps in Amazon S3, downloads them, and restores them into local databases — for any project, in one click.
+  A native macOS app that finds PostgreSQL dumps in Amazon S3, downloads them, and restores them into your databases — for any project, in one click.
 </p>
 
 <p align="center">
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/download.png" width="800" alt="Download tab: S3 source on the left, and a list of production and staging dumps with their size, age and download buttons">
+  <img src="docs/images/database.png" width="800" alt="A database page: the newest backup with a Refresh from newest button, and the list of backups in S3">
 </p>
 
 ---
@@ -39,18 +39,26 @@
 
 ## Why
 
-Refreshing a local database from production backups usually means: find the newest dump in S3, download a gigabyte, edit a restore script with the right file name and database, run it, and scroll through `pg_restore` output looking for errors. DB Refresh turns that into one button, works for many databases and projects side by side, and keeps passwords in the macOS Keychain instead of shell scripts.
+Refreshing a local database from production backups usually means: find the newest dump in S3, download a gigabyte, edit a restore script with the right file name and database, run it, and scroll through `pg_restore` output looking for errors. Decant turns that into one button, works for many databases and projects side by side, and keeps passwords in the macOS Keychain instead of shell scripts.
 
-End-user documentation lives in [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) and in the app's **Help** tab.
+End-user documentation lives in [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) and in the app under **Help**.
+
+Decant was called DB Refresh before. It reads the settings and passwords saved under that name.
 
 ---
 
 ## Screenshots
 
-The **Download** tab is shown at the top of this page. On the **Sync database** tab, **Refresh latest** restores a database's newest dump, and the **Restore** panel restores any dump you choose:
+Before anything is replaced, Decant shows the dump, the destination and what will be lost. For a database on another machine you also type its name:
 
 <p align="center">
-  <img src="docs/images/sync-database.png" width="800" alt="Sync database tab: saved databases with Refresh latest buttons, and the Restore panel with a dump and a database selected">
+  <img src="docs/images/restore-remote.png" width="800" alt="The restore dialog for a remote database, with its orange title bar and a field for typing the database name">
+</p>
+
+**Browse S3** looks through any bucket, and restores a dump into any database:
+
+<p align="center">
+  <img src="docs/images/browse-s3.png" width="800" alt="Browse S3 in dark mode: a search form, filter buttons per dump prefix, and dumps with the colour of the matching database">
 </p>
 
 The names and files shown are made-up examples.
@@ -59,56 +67,41 @@ The names and files shown are made-up examples.
 
 ## Features
 
-### Find dumps in S3
-- **AWS profile picker** — reads profiles from `~/.aws/config` and `~/.aws/credentials`, including SSO profiles; `default` is pre-selected.
-- **Folder browser** — browse a bucket's "folders" (S3 common prefixes) in a popover with breadcrumbs and a filter; loads the root as soon as the bucket is entered.
-- **Search** — lists `.dump` objects under the chosen folder, optionally filtered by name; newest first, 10 at a time with *Show more / Show all*; stops after 50,000 objects on huge buckets, and then marks no dump as latest.
-- **Smart list** — file size, relative age ("6h ago", exact UTC time on hover), **Latest** badge per dump group, coloured group tags (e.g. `PROD`, `STG` from `prod_…`/`stg_…` file names), filter chips per group, and **✓ On disk** for files already downloaded.
-- **Remembers your choices** — profile, bucket and folder survive restarts.
+### A page for each database
+- **Refresh from newest** — searches S3 again, shows exactly what will happen, then downloads if needed and restores: one job, one progress view, one Cancel. If the folder is too large to list completely, it asks for a narrower one instead of guessing.
+- **Backups in S3 and on this Mac** — age, size, **Download**, **Restore…**, or any dump file you choose.
+- **Local and remote** — databases on other machines are always orange, and a restore into one needs its name typed.
+- **Restore modes** (per database, under *Before restoring*):
+  - **Drop the dump's schemas** (default) — reads the schemas from the dump's table of contents and runs `DROP SCHEMA … CASCADE` for each in **one transaction** (all or nothing), then restores. Other schemas are kept, no `CREATEDB` needed. `pg_dump` usually leaves the built-in `public` schema out of that list, so tables that exist only there stay.
+  - **Recreate the database** — ends other sessions, `DROP DATABASE` + `CREATE DATABASE`, then restores. Checks `CREATEDB` first, so a database is never dropped without being re-created.
+  - **Replace objects** — plain `pg_restore --clean`, for users who can do neither. Can leave old and new rows mixed.
+- **Keychain and Touch ID** — optional; without a saved password it is asked for, or read from `~/.pgpass`.
+- **Connection URL** — paste `postgres://user:pass@host:5432/db` to fill the form.
 
-### Download
+### Browse S3
+- Profiles from `~/.aws`, including SSO, and a folder browser with breadcrumbs and a filter.
+- Lists `.dump` files newest first; stops after 50,000 objects and says so.
+- Filters per dump prefix (`prod_…`, `stg_…`), and **Restore into…** suggests the database with that prefix.
+
+### Downloads
 - **Parallel ranged downloads** — 8 MiB parts, 8 in flight, written straight to their offset in a pre-sized file.
 - **Resilient** — each failed part is retried on its own (up to 3 attempts with back-off); every part is pinned to the object's **ETag** (`If-Match`), so a backup replaced mid-download fails clearly instead of producing a corrupt mix.
-- **Safe files** — data goes to `<name>.part` and is renamed only after the size is verified; cancelling or failing deletes the partial file automatically.
-- **Rename before download** — editable *Save as* name with validation, and one-click *Quick names* that add a database's dump prefix.
-- **Live progress** — bytes, speed and time left; several downloads at once; cancel, retry, reveal in Finder, or jump straight to restoring.
-- **Download index** — remembers which S3 key was saved under which local name, so renamed files still show as on disk.
+- **Safe files** — data goes to `<name>.part` and is renamed only after the size is verified; cancelling or failing deletes the partial file. Two jobs never write the same file.
 
-### Database targets
-- **Any number of databases** — host, port, user, database, optional display name and *dump prefix* (`prod` → matches `prod_*.dump`).
-- **Quick fill** — paste `postgres://user:pass@host:5432/db` (percent-encoding, IPv6 and query strings handled) to fill the form.
-- **Keychain passwords** — optional, encrypted by macOS, never written to the settings file; falls back to `~/.pgpass`.
-- **Touch ID** — before a saved password is used (restore, refresh, test connection), the app asks for your fingerprint via LocalAuthentication, falling back to the Mac password. On by default; a typed password never needs it.
-- **Test connection** — runs `SELECT 1` with `psql` and reports the round-trip time.
-- **One-click source** — each database can store where its newest dump lives (profile, bucket, folder, name filter).
-- **Restore modes** (per database, under *Before restoring*):
-  - **Drop the dump's schemas** (default) — reads the schemas from the dump's table of contents and runs `DROP SCHEMA … CASCADE` for each in **one transaction** (all or nothing), then restores. Exact copy of those schemas, other schemas kept, no `CREATEDB` needed.
-  - **Recreate the database** — terminates other sessions, `DROP DATABASE` + `CREATE DATABASE`, then restores. Checks `CREATEDB` first, so a database is never dropped without being re-created.
-  - **Replace objects** — plain `pg_restore --clean`; kept for users who can do neither. (With local leftovers it can fail on dependencies and leave old and new rows mixed — the reason it is no longer the default.)
-
-### Restore ("sync")
-- **Pick any dump** — downloaded dumps, or any `.dump` file via the native file picker; the matching database is selected automatically from the file-name prefix.
-- **Explicit confirmation** — the destructive `pg_restore --clean` is explained before anything runs.
-- **Stage indicator** — *Check dump → Connect → Restore data → Done*, plus *Download* (one-click refresh) and *Drop schemas* or *Recreate database* (depending on the restore mode), driven by marker lines from the restore script.
-- **Honest results** — distinguishes *success*, *completed with N skipped items* (`pg_restore` exit 1 with "errors ignored on restore"), *failed* and *cancelled*.
-- **Live log** — colour-coded (errors, warnings, success), filter chips (*All / Errors / Warnings*), *Copy log*, capped at 5,000 lines while always keeping errors and warnings.
+### Activity
+- Steps that follow the restore mode, elapsed time, Cancel, and a log with a *Problems* filter that opens by itself when something fails or is skipped.
+- **Honest results** — tells *restored*, *restored with N skipped items*, *failed* and *cancelled* apart.
 - **Real cancel** — the restore runs in its own process group, so Cancel also stops `pg_restore`'s parallel workers.
-- **Keeps running** when you switch tabs.
 
-### One-click "Refresh latest"
-- Finds the newest dump in a database's source, shows exactly what will happen (download or already on disk, target database), then downloads if needed and restores — one job, one progress view, one Cancel. If the source is too large to list completely, it asks for a narrower folder instead of guessing.
-
-### App experience
-- Three tabs: **Download**, **Sync database**, **Help** (the user guide, rendered from Markdown, works offline).
-- Consistent custom UI: popover pickers, modal dialogs, empty states, light and dark mode, brand colour palette defined as CSS variables.
-- Native macOS app (~16 MB), custom icon, default Edit menu so copy/paste work in every field.
+### Settings
+- Download folder and the space it uses, the PostgreSQL tools, and the sign-in state of each AWS profile. Decant never runs a login or stores AWS keys.
 
 ---
 
 ## How it works
 
 ```
-                 ┌────────────── DB Refresh (one Rust process) ──────────────┐
+                 ┌────────────── Decant (one Rust process) ──────────────┐
   ~/.aws  ──────▶│ aws::profiles      list profiles                          │
                  │ aws::s3            list folders / search dumps ───────────┼──▶ Amazon S3
                  │ aws::download      HEAD + 8× ranged GET (If-Match ETag) ◀─┼─── (ListObjectsV2,
@@ -152,7 +145,7 @@ The app passes the database's mode as `RESTORE_MODE` (`clean`, `drop-schemas` or
 | File picker | `rfd` (native macOS open panel) | 0.17 |
 | Settings | `serde` + `serde_json` | 1.0 |
 | Errors | `thiserror` (`AppError` with user-facing messages) | 2.0 |
-| Markdown (Help tab) | `pulldown-cmark` (tables enabled) | 0.13 |
+| Markdown (Help page) | `pulldown-cmark` (tables enabled) | 0.13 |
 | Restore engine | PostgreSQL client tools via Homebrew `libpq` (`pg_restore`, `psql`) | any recent |
 | Packaging | Dioxus CLI `dx bundle` → `.app`; `hdiutil` → `.dmg`; `codesign` | dx 0.7.10 |
 
@@ -167,17 +160,19 @@ The crate is one binary split into **domain modules** (no UI code, unit-tested) 
 | Module | Responsibility |
 |---|---|
 | `aws::profiles` | Hand-written parser for `[default]` / `[profile name]` sections; picks the saved or default profile. |
+| `aws::sign_in` | How a profile signs in, whether its login is still valid, and the command that renews it. |
 | `aws::s3` | Builds a client per profile (resolving credentials up front for clear SSO errors), paginated search, folder listing, S3 error → `AppError` mapping. |
 | `aws::s3_path` | Pure helpers for prefixes: breadcrumbs, display paths, folder names. |
 | `aws::download` | Parallel ranged downloader, `PartialFile` (RAII: deletes itself unless finished), progress maths. |
-| `database::target` | `DatabaseTarget` and `DumpSource` models, validation, prefix-based target suggestion. |
+| `database::target` | `DatabaseTarget` and `DumpSource` models, local or remote, colours, validation, prefix-based suggestion. |
+| `database::tools` | Finds `pg_restore` and `psql`. |
 | `database::credentials` | Keychain save / load / delete, all in one shared Keychain item; passwords saved by older versions as one item per database are moved into it on first use. |
 | `database::owner_auth` | Touch ID prompt (`LAContext` device-owner policy) bridged to async with a oneshot channel. |
-| `database::connection_url` | `postgres://` URL parser for Quick fill. |
+| `database::connection_url` | `postgres://` URL parser for the database form. |
 | `database::restore` | Runs the embedded script, process-group cancel, `test_connection`, phase markers, ignored-error parsing. |
 | `database::log_line` | Log-line classification (error / warning / success / info). |
 | `dump_name` | Dump groups (`prod_…` → `prod`), prefixing, download-name validation. |
-| `local_files` | Download folder, local dump listing, "already on disk" check, reveal in Finder. |
+| `local_files`, `local_copies` | Download folder, local dump listing, which dump is already on this Mac, reveal in Finder. |
 | `settings` | JSON settings with atomic writes (temp file + rename) and `#[serde(default)]` for forward compatibility. |
 | `format`, `clipboard`, `error` | Human-readable sizes/durations/ages, `pbcopy`, the `AppError` enum. |
 
@@ -186,19 +181,21 @@ The crate is one binary split into **domain modules** (no UI code, unit-tested) 
 | Module | Responsibility |
 |---|---|
 | `lib.rs` | `run()`: logging and window configuration (`main.rs` only calls it). |
-| `ui::app` | `App` root, settings autosave effect, unreadable-settings warning, tab bar. |
-| `ui::app_context` | `AppContext` — a `Copy` struct of signals (view, settings, selection, restore state, log) shared with `use_context`. |
-| `ui::connect`, `profile_picker`, `folder_browser` | *S3 source* panel and its popover pickers. |
-| `ui::results`, `download_dialog`, `downloads`, `jobs` | Backups list, rename dialog, download orchestration and the Downloads panel. |
-| `ui::sync::*` | Databases list, database form, Restore panel, Refresh-latest dialog, and `restore_runner` (the job state machine). |
-| `ui::picker`, `modal`, `panel_header`, `plain_text_input`, `icons`, `tags` | Shared building blocks. |
-| `ui::help` | Renders `docs/USER_GUIDE.md` (compiled in). |
+| `ui::app` | `App` root: shared state, settings autosave, the open page and dialog, the welcome page. |
+| `ui::app_context` | `AppContext` — a `Copy` struct of signals shared with `use_context`. |
+| `ui::sidebar`, `database_page`, `browse_page`, `settings_page`, `help` | The sidebar and one module per page. |
+| `ui::backups` | Search results stored per S3 source, so a slow reply never shows under another database. |
+| `ui::dump_table` | The table used by the database pages and Browse S3. |
+| `ui::activity_bar`, `downloads` | The bar at the bottom, and the download jobs. |
+| `ui::restore::*` | The restore dialog, its plan, the progress view, and `restore_runner` (the job state machine). |
+| `ui::target_form`, `download_dialog`, `folder_browser` | The database form, the file name dialog and the folder popover. |
+| `ui::modal`, `notices`, `icons`, `plain_text_input` | Shared building blocks. |
 
 ### Key design decisions
 
 - **One process, no IPC.** Dioxus desktop runs Rust UI and logic together; components call domain functions directly. (Tauri was considered, but would have split the app into a frontend and a backend talking over IPC.)
 - **Signals for state, context for sharing.** Local UI state lives in component signals; app-wide state (`settings`, restore job, selection) lives in `AppContext`. Settings are saved by a single effect whenever they change.
-- **Background work outlives components.** Downloads and restores use `spawn_forever`, so switching tabs or re-running a search never cancels them; their `Task` handles power Cancel.
+- **Background work outlives components.** Downloads and restores use `spawn_forever`, so opening another page never cancels them; their `Task` handles power Cancel.
 - **Resource safety through `Drop`.** `PartialFile` removes unfinished downloads on cancel, error or panic — no cleanup code paths to forget.
 - **One source of truth for the restore.** The shell script stays human-readable and runnable on its own, yet ships inside the binary.
 - **Errors are values with advice.** Every failure becomes an `AppError` whose message tells the user what to do next (e.g. the exact `aws sso login` command).
@@ -209,9 +206,9 @@ The crate is one binary split into **domain modules** (no UI code, unit-tested) 
 
 | Data | Location | Notes |
 |---|---|---|
-| Settings (profile, bucket, folder, database targets, download index) | `~/Library/Application Support/db-refresh/settings.json` | No secrets. Written atomically. An unreadable file is kept as `settings.unreadable-<time>.json`, never overwritten. |
+| Settings (profile, bucket, folder, database targets, download index) | `~/Library/Application Support/decant/settings.json` | No secrets. Written atomically. An unreadable file is kept as `settings.unreadable-<time>.json`, never overwritten. |
 | Database passwords | macOS Keychain, service `dev.dbrefresh.app`, account = target id | Optional; encrypted by macOS. |
-| Downloaded dumps | `~/Downloads` by default; any folder via the **Save to** button (saved as `custom_download_folder`) | Partial downloads end in `.part`. |
+| Downloaded dumps | `~/Downloads` by default; another folder under **Settings** (saved as `custom_download_folder`) | Partial downloads end in `.part`. |
 | AWS credentials | Your existing `~/.aws` files / SSO cache | Read via the AWS credential chain; never copied. |
 
 - Passwords are passed to `psql`/`pg_restore` only through the **child process environment**, never on a command line (visible in `ps`).
@@ -264,15 +261,15 @@ scripts/build-release.sh
 ```
 
 Produces in `dist/`:
-- `DB-Refresh-<version>-arm64.dmg` — contains **DB Refresh.app**, an **Applications** shortcut and **User Guide.md**.
-- `DB-Refresh-<version>-arm64.dmg.sha256` — checksum.
+- `Decant-<version>-arm64.dmg` — contains **Decant.app**, an **Applications** shortcut and **User Guide.md**.
+- `Decant-<version>-arm64.dmg.sha256` — checksum.
 
 The script builds with the optimised release profile (thin LTO, single codegen unit, stripped symbols), signs the bundle, verifies the signature, builds the DMG and prints a summary. Bump `version` in `Cargo.toml` for each release.
 
 | Mode | How | Recipient experience |
 |---|---|---|
 | Local certificate (recommended without a Developer ID) | run `scripts/create-signing-certificate.sh` once, then `scripts/build-release.sh` | Same as ad-hoc on other Macs, but Keychain access (and "Always Allow") survives updates. |
-| Ad-hoc (default) | `scripts/build-release.sh` | Allow once: **System Settings → Privacy & Security → Open Anyway** (or `xattr -dr com.apple.quarantine "/Applications/DB Refresh.app"`). |
+| Ad-hoc (default) | `scripts/build-release.sh` | Allow once: **System Settings → Privacy & Security → Open Anyway** (or `xattr -dr com.apple.quarantine "/Applications/Decant.app"`). |
 | Developer ID | `SIGNING_IDENTITY="Developer ID Application: Name (TEAMID)" scripts/build-release.sh` | One Gatekeeper prompt. |
 | Developer ID + notarized | add `NOTARY_PROFILE=<profile>` (created with `xcrun notarytool store-credentials`) | Opens with no warnings. |
 
@@ -282,10 +279,10 @@ The script builds with the optimised release profile (thin LTO, single codegen u
 
 Tests follow the Rust convention: **unit tests** live next to the code in `#[cfg(test)] mod tests` (so they can test private helpers), and **integration tests** live in `tests/` and use only the public library API.
 
-`cargo test` runs **97 unit tests** and the integration tests in `tests/restore.rs`, covering the logic that is easy to get subtly wrong:
+`cargo test` runs **130 unit tests** and the integration tests in `tests/restore.rs`, covering the logic that is easy to get subtly wrong:
 
 - AWS profile parsing (named profiles, SSO sessions, malformed headers).
-- Search helpers: name filters, newest-first sorting, latest-per-group, folder placeholders.
+- Search helpers: name filters, newest-first sorting, the newest dump, folder placeholders.
 - Download maths: byte ranges cover every byte exactly once, out-of-order part writes, partial-file cleanup, retry policy.
 - Restore: embedded script arguments and markers, phase detection, ignored-error parsing, result classification (`exit 1` + ignored errors = partial success), log trimming that keeps errors.
 - A real run of the embedded script against a missing dump (verifies the bash wiring end to end).
@@ -303,7 +300,7 @@ Network, Keychain and database operations are verified manually in the app (they
 ├── Cargo.toml / Cargo.lock      Rust dependencies and release profile
 ├── Dioxus.toml                  App name, bundle id, icon, macOS settings
 ├── assets/main.css              All styles (palette as CSS variables, light/dark)
-├── docs/USER_GUIDE.md           End-user manual (also the in-app Help tab)
+├── docs/USER_GUIDE.md           End-user manual (also the in-app Help page)
 ├── docs/images/                 README screenshots (made-up data only)
 ├── icons/                       icon.svg (source), icon.png, AppIcon.icns
 ├── scripts/
@@ -311,13 +308,13 @@ Network, Keychain and database operations are verified manually in the app (they
 │   ├── build-release.sh         Signed .app + .dmg + checksum
 │   └── create-signing-certificate.sh   One-time local code-signing certificate
 └── src/
-    ├── main.rs                  Thin entry point: calls db_refresh::run()
+    ├── main.rs                  Thin entry point: calls decant::run()
     ├── lib.rs                   The library: module list and run() (window setup)
     ├── constants.rs             Every constant of the app, grouped by area
-    ├── aws/                     profiles, s3, s3_path, download
-    ├── database/                target, credentials, connection_url, restore, log_line
-    ├── ui/                      components (sync/ holds the Sync tab)
-    ├── settings.rs, local_files.rs, dump_name.rs, format.rs
+    ├── aws/                     profiles, sign_in, s3, s3_path, download
+    ├── database/                target, tools, credentials, connection_url, restore, log_line
+    ├── ui/                      components (restore/ holds the restore dialog and progress)
+    ├── settings.rs, local_files.rs, local_copies.rs, dump_name.rs, format.rs
     └── error.rs, clipboard.rs
 tests/
 └── restore.rs                   Integration tests (public API only)
@@ -353,5 +350,5 @@ All constants live in `src/constants.rs`; the most useful ones to tune:
 **Ideas**
 - Universal (Intel + Apple Silicon) builds and a GitHub Actions release workflow.
 - Restore history (when, which dump, result).
-- Disk-usage view and clean-up of old dumps.
+- Clean-up of old dumps.
 - Resumable downloads.

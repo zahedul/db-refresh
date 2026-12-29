@@ -38,7 +38,7 @@ pub enum RestoreExit {
 /// Stages of the restore script, in order. Shown as a step indicator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RestorePhase {
-    /// Only in "Refresh latest": fetching the dump from S3 before the script runs.
+    /// Only when the dump is not on this Mac yet: fetching the dump from S3 before the script runs.
     Downloading,
     CheckingDump,
     Connecting,
