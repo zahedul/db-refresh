@@ -53,6 +53,8 @@ pub const MAX_SCANNED_OBJECTS: usize = 50_000;
 /// Folder listing also pages through the files at that level; capped so a folder
 /// holding thousands of dumps does not make the folder picker slow.
 pub const MAX_FOLDER_LIST_PAGES: usize = 10;
+/// Under the home folder; `aws sso login` keeps its tokens here.
+pub const SSO_CACHE_FOLDER: &str = ".aws/sso/cache";
 pub const HTTP_FORBIDDEN: u16 = 403;
 pub const HTTP_PRECONDITION_FAILED: u16 = 412;
 
@@ -100,6 +102,10 @@ pub const POSTGRES_TOOL_DIRS: [&str; 3] = [
     "/usr/local/bin",
 ];
 
+pub const PG_RESTORE_TOOL: &str = "pg_restore";
+pub const PSQL_TOOL: &str = "psql";
+pub const INSTALL_TOOLS_COMMAND: &str = "brew install libpq";
+
 // Marker lines printed by `scripts/restore-postgres.sh`; keep in sync with the script.
 pub const CONNECTING_MARKER: &str = "Testing connection";
 pub const DROPPING_SCHEMAS_MARKER: &str = "Dropping schemas";
@@ -124,6 +130,10 @@ pub const ICON_SIZE: &str = "16";
 pub const ICON_VIEW_BOX: &str = "0 0 20 20";
 
 // ===== Formatting =====
+
+pub const MONTH_NAMES: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 pub const SIZE_UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
 /// Decimal units (1 KB = 1000 B) to match what macOS Finder shows.

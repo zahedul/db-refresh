@@ -1,8 +1,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::constants::{
-    RELATIVE_AGE_MAX_DAYS, SECONDS_PER_DAY, SECONDS_PER_HOUR, SECONDS_PER_MINUTE, SIZE_STEP,
-    SIZE_UNITS,
+    MONTH_NAMES, RELATIVE_AGE_MAX_DAYS, SECONDS_PER_DAY, SECONDS_PER_HOUR, SECONDS_PER_MINUTE,
+    SIZE_STEP, SIZE_UNITS,
 };
 use aws_sdk_s3::primitives::{DateTime, DateTimeFormat};
 
@@ -95,6 +95,31 @@ pub fn format_utc_timestamp(epoch_secs: i64) -> String {
     format!("{} UTC", date_and_minutes.replacen('T', " ", 1))
 }
 
+/// `"20 Nov, 04:03"` (UTC), with the year when it is not the current one.
+pub fn format_backup_time(epoch_secs: i64, now_epoch_secs: i64) -> String {
+    let timestamp = format_utc_timestamp(epoch_secs);
+    let current_year = format_utc_timestamp(now_epoch_secs)
+        .get(..4)
+        .map(str::to_string);
+    let month_name = timestamp
+        .get(5..7)
+        .and_then(|month| month.parse::<usize>().ok())
+        .and_then(|month| MONTH_NAMES.get(month.checked_sub(1)?));
+    let (Some(year), Some(month), Some(day), Some(time)) = (
+        timestamp.get(..4),
+        month_name,
+        timestamp.get(8..10),
+        timestamp.get(11..16),
+    ) else {
+        return timestamp;
+    };
+    let day = day.trim_start_matches('0');
+    if current_year.as_deref() == Some(year) {
+        return format!("{day} {month}, {time}");
+    }
+    format!("{day} {month} {year}, {time}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,5 +170,16 @@ mod tests {
     fn format_utc_timestamp_shows_date_and_minutes() {
         assert_eq!(format_utc_timestamp(0), "1970-01-01 00:00 UTC");
         assert_eq!(format_utc_timestamp(1_763_611_396), "2025-11-20 04:03 UTC");
+    }
+
+    #[test]
+    fn backup_time_names_the_month_and_other_years() {
+        let backed_up = 1_763_611_396;
+        assert_eq!(format_backup_time(backed_up, backed_up), "20 Nov, 04:03");
+        assert_eq!(
+            format_backup_time(backed_up, backed_up + 365 * 86_400),
+            "20 Nov 2025, 04:03"
+        );
+        assert_eq!(format_backup_time(0, backed_up), "1 Jan 1970, 00:00");
     }
 }
