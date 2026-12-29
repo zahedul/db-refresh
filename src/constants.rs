@@ -125,9 +125,10 @@ pub const LOG_TOOL_PREFIXES: [&str; 2] = ["pg_restore: ", "psql: "];
 // ===== Lists and UI =====
 
 pub const DUMP_FILES_PER_PAGE: usize = 10;
-pub const TAG_COLOR_COUNT: u32 = 5;
 pub const ICON_SIZE: &str = "16";
-pub const ICON_VIEW_BOX: &str = "0 0 20 20";
+pub const ICON_VIEW_BOX: &str = "0 0 16 16";
+/// Grey bars shown while a list loads: widths of the date and file name, in percent.
+pub const LOADING_ROW_WIDTHS: [(u32, u32); 5] = [(72, 54), (68, 54), (70, 54), (66, 54), (71, 54)];
 
 // ===== Formatting =====
 
@@ -141,5 +142,5 @@ pub const SIZE_STEP: f64 = 1000.0;
 pub const SECONDS_PER_MINUTE: i64 = 60;
 pub const SECONDS_PER_HOUR: i64 = 60 * SECONDS_PER_MINUTE;
 pub const SECONDS_PER_DAY: i64 = 24 * SECONDS_PER_HOUR;
-/// Older than this, ages are shown as a date instead of "12d ago".
-pub const RELATIVE_AGE_MAX_DAYS: i64 = 30;
+pub const DAYS_PER_MONTH: i64 = 30;
+pub const DAYS_PER_YEAR: i64 = 365;

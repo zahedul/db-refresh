@@ -5,10 +5,7 @@ use crate::aws::s3_path::{
     build_breadcrumbs, contains_ignoring_case, display_path, extract_folder_name,
 };
 use crate::error::AppError;
-use crate::ui::icons::FolderIcon;
-use crate::ui::picker::{
-    PickerFooter, PickerList, PickerMessage, PickerPopover, PickerRow, PickerTrigger,
-};
+use crate::ui::icons::{Icon, IconKind};
 use crate::ui::plain_text_input::PlainTextInput;
 
 /// The prefix a listing was made for, plus its result. Keeping the prefix lets the
@@ -28,9 +25,14 @@ pub fn FolderBrowser(profile: String, bucket: String, prefix: Signal<String>) ->
     let listing = use_resource(move || {
         let (profile, bucket) = (profile.clone(), listing_bucket.clone());
         let parent_prefix = browsing_prefix();
+        let should_list = is_open();
         async move {
+            // Closed means nobody is looking, for example while a bucket name is typed.
+            if !should_list {
+                return None;
+            }
             let result = list_folders(&profile, &bucket, &parent_prefix).await;
-            (parent_prefix, result)
+            Some((parent_prefix, result))
         }
     });
 
@@ -54,22 +56,34 @@ pub fn FolderBrowser(profile: String, bucket: String, prefix: Signal<String>) ->
     let current_prefix = browsing_prefix();
 
     rsx! {
-        div { class: "picker",
-            PickerTrigger {
-                icon: rsx! { FolderIcon {} },
-                label: display_path(&prefix()),
-                is_open: is_open(),
-                on_toggle: toggle_popover,
+        div {
+            class: "picker",
+            onkeydown: move |event| {
+                if event.key() == Key::Escape {
+                    is_open.set(false);
+                }
+            },
+            button {
+                r#type: "button",
+                class: "picker-trigger",
+                disabled: bucket.trim().is_empty(),
+                "aria-label": "Folder: {display_path(&prefix())}",
+                "aria-expanded": is_open(),
+                onclick: toggle_popover,
+                span { "{display_path(&prefix())}" }
+                Icon { kind: IconKind::ChevronDown }
             }
             if is_open() {
-                PickerPopover { on_close: move |_| is_open.set(false),
-                    nav { class: "breadcrumbs",
-                        button { class: "crumb", onclick: move |_| browse_to(String::new()), "{bucket}" }
+                div { class: "picker-backdrop", onclick: move |_| is_open.set(false) }
+                div { class: "picker-popover",
+                    nav { class: "breadcrumbs", "aria-label": "Folder path",
+                        button { r#type: "button", class: "link", onclick: move |_| browse_to(String::new()), "{bucket}" }
                         for crumb in build_breadcrumbs(&current_prefix) {
-                            span { key: "{crumb.prefix}", class: "crumb-item",
-                                span { class: "crumb-separator", "›" }
+                            span { key: "{crumb.prefix}",
+                                "/ "
                                 button {
-                                    class: "crumb",
+                                    r#type: "button",
+                                    class: "link",
                                     onclick: move |_| browse_to(crumb.prefix.clone()),
                                     "{crumb.label}"
                                 }
@@ -78,19 +92,17 @@ pub fn FolderBrowser(profile: String, bucket: String, prefix: Signal<String>) ->
                     }
                     PlainTextInput {
                         value: folder_filter,
-                        placeholder: "Filter folders…",
+                        placeholder: "Filter folders",
                         should_focus_on_mount: true,
                     }
                     FolderOptions {
-                        listing: listing.read().clone(),
+                        listing: listing.read().clone().flatten(),
                         current_prefix: current_prefix.clone(),
                         folder_filter: folder_filter(),
                         on_open_folder: move |folder: String| browse_to(folder),
                     }
-                    PickerFooter {
-                        button { onclick: use_browsing_folder,
-                            "Use \"{display_path(&current_prefix)}\""
-                        }
+                    button { r#type: "button", class: "button accented", onclick: use_browsing_folder,
+                        "Use {display_path(&current_prefix)}"
                     }
                 }
             }
@@ -107,14 +119,14 @@ fn FolderOptions(
 ) -> Element {
     let folders = match listing {
         Some((listed_prefix, result)) if listed_prefix == current_prefix => result,
-        _ => return rsx! { PickerMessage { text: "Loading folders…" } },
+        _ => return rsx! { p { class: "secondary-text", "Loading folders…" } },
     };
     let folders = match folders {
         Ok(folders) => folders,
-        Err(error) => return rsx! { PickerMessage { text: error.to_string(), is_error: true } },
+        Err(error) => return rsx! { p { class: "message failed error-detail", "{error}" } },
     };
     if folders.is_empty() {
-        return rsx! { PickerMessage { text: "No sub-folders here." } };
+        return rsx! { p { class: "secondary-text", "No folders inside this one." } };
     }
 
     let visible_folders: Vec<String> = folders
@@ -124,21 +136,23 @@ fn FolderOptions(
         })
         .collect();
     if visible_folders.is_empty() {
-        return rsx! { PickerMessage { text: format!("No folders match \"{folder_filter}\".") } };
+        return rsx! { p { class: "secondary-text", "No folders match this filter." } };
     }
 
     rsx! {
-        PickerList {
+        div { class: "folder-list",
             for folder in visible_folders {
-                PickerRow {
+                button {
                     key: "{folder}",
-                    icon: rsx! { FolderIcon {} },
-                    label: extract_folder_name(&folder, &current_prefix).to_string(),
-                    trailing: "›",
-                    on_pick: {
+                    r#type: "button",
+                    class: "folder-row",
+                    onclick: {
                         let folder = folder.clone();
                         move |_| on_open_folder.call(folder.clone())
                     },
+                    Icon { kind: IconKind::Folder }
+                    span { "{extract_folder_name(&folder, &current_prefix)}" }
+                    Icon { kind: IconKind::ChevronRight }
                 }
             }
         }

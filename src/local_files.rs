@@ -53,8 +53,8 @@ pub fn list_local_dumps(dir: &Path) -> Vec<LocalDump> {
 
     let mut dumps: Vec<LocalDump> = entries
         .filter_map(Result::ok)
+        .filter(|entry| has_dump_extension(&entry.file_name().to_string_lossy()))
         .filter_map(|entry| LocalDump::from_path(&entry.path()))
-        .filter(|dump| has_dump_extension(&dump.file_name))
         .collect();
     dumps.sort_by_key(|dump| Reverse(dump.modified_epoch_secs));
     dumps

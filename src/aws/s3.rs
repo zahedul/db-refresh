@@ -1,5 +1,4 @@
 use std::cmp::Reverse;
-use std::collections::HashSet;
 
 use aws_config::{BehaviorVersion, SdkConfig};
 use aws_sdk_s3::Client;
@@ -81,12 +80,6 @@ impl DumpFile {
         extract_dump_group(self.file_name())
     }
 
-    /// The full folder of the key: `backups/prod/x.dump` -> `backups/prod`.
-    pub fn folder(&self) -> Option<&str> {
-        let (folder, _) = self.key.rsplit_once(S3_FOLDER_SEPARATOR)?;
-        Some(folder)
-    }
-
     /// The folder relative to where the search started: (`backups/prod/x.dump`, `backups/`)
     /// -> `prod`. `None` for files directly in the searched folder.
     pub fn extract_relative_folder(&self, search_prefix: &str) -> Option<&str> {
@@ -94,17 +87,6 @@ impl DumpFile {
         let (folder, _) = relative_key.rsplit_once(S3_FOLDER_SEPARATOR)?;
         Some(folder).filter(|folder| !folder.is_empty())
     }
-}
-
-/// Keys of the newest file in each group. Expects files sorted newest first.
-pub fn find_latest_file_per_group(dump_files: &[DumpFile]) -> HashSet<&str> {
-    let mut seen_groups = HashSet::new();
-    dump_files
-        .iter()
-        // Per folder too: when the whole bucket is searched, each folder has its own latest.
-        .filter(|file| seen_groups.insert((file.folder(), file.group())))
-        .map(|file| file.key.as_str())
-        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -115,15 +97,6 @@ pub struct SearchResult {
 }
 
 impl SearchResult {
-    /// Keys to badge as "Latest". S3 lists by name, not date, so a search that was cut
-    /// short may have missed newer dumps and has no known latest.
-    pub fn latest_keys(&self) -> HashSet<&str> {
-        if self.is_truncated {
-            return HashSet::new();
-        }
-        find_latest_file_per_group(&self.dump_files)
-    }
-
     /// `Ok(None)` when nothing matched; an error when newer dumps may have been missed.
     pub fn newest_dump(&self) -> Result<Option<&DumpFile>, AppError> {
         if self.is_truncated {
@@ -354,21 +327,6 @@ mod tests {
     }
 
     #[test]
-    fn latest_file_per_group_picks_first_of_each_group() {
-        let files = vec![
-            dump_file("prod_3.dump", Some(3)),
-            dump_file("stg_3.dump", Some(3)),
-            dump_file("prod_2.dump", Some(2)),
-            dump_file("plain.dump", Some(1)),
-        ];
-        let latest = find_latest_file_per_group(&files);
-        assert_eq!(
-            latest,
-            HashSet::from(["prod_3.dump", "stg_3.dump", "plain.dump"])
-        );
-    }
-
-    #[test]
     fn relative_folder_is_measured_from_the_search_prefix() {
         let nested = dump_file("backups/prod/daily/x.dump", None);
         assert_eq!(
@@ -379,25 +337,9 @@ mod tests {
             nested.extract_relative_folder(""),
             Some("backups/prod/daily")
         );
-        assert_eq!(nested.folder(), Some("backups/prod/daily"));
 
         let top_level = dump_file("backups/x.dump", None);
         assert_eq!(top_level.extract_relative_folder("backups/"), None);
-        assert_eq!(dump_file("x.dump", None).folder(), None);
-    }
-
-    #[test]
-    fn latest_is_picked_per_folder_and_group() {
-        let files = vec![
-            dump_file("prod/2026-11-20.dump", Some(2)),
-            dump_file("stg/2026-11-20.dump", Some(2)),
-            dump_file("prod/2026-11-19.dump", Some(1)),
-        ];
-        let latest = find_latest_file_per_group(&files);
-        assert_eq!(
-            latest,
-            HashSet::from(["prod/2026-11-20.dump", "stg/2026-11-20.dump"])
-        );
     }
 
     #[test]
@@ -430,24 +372,6 @@ mod tests {
         assert!(should_stop_scanning(MAX_SCANNED_OBJECTS, true));
         assert!(!should_stop_scanning(MAX_SCANNED_OBJECTS, false));
         assert!(!should_stop_scanning(MAX_SCANNED_OBJECTS - 1, true));
-    }
-
-    #[test]
-    fn nothing_is_latest_when_the_search_was_cut_short() {
-        let mut result = SearchResult {
-            request: SearchRequest {
-                profile: "default".to_string(),
-                bucket: "my-bucket".to_string(),
-                prefix: String::new(),
-                name_filter: String::new(),
-            },
-            dump_files: vec![dump_file("prod_1.dump", Some(1))],
-            is_truncated: false,
-        };
-        assert_eq!(result.latest_keys(), HashSet::from(["prod_1.dump"]));
-
-        result.is_truncated = true;
-        assert!(result.latest_keys().is_empty());
     }
 
     #[test]

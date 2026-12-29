@@ -95,15 +95,6 @@ impl RestoreMode {
         }
     }
 
-    /// Two-word form for small badges.
-    pub fn short_label(self) -> &'static str {
-        match self {
-            Self::ReplaceObjects => "Replace objects",
-            Self::DropSchemas => "Drop schemas",
-            Self::RecreateDatabase => "Recreate DB",
-        }
-    }
-
     /// One line for the database page.
     pub fn summary(self) -> &'static str {
         match self {
@@ -118,7 +109,8 @@ impl RestoreMode {
         match self {
             Self::DropSchemas => format!(
                 "Every schema in the dump is dropped from {database} first, including tables that \
-                 exist only there. This can't be undone."
+                 exist only there. In the public schema, tables that aren't in the dump may \
+                 stay. This can't be undone."
             ),
             Self::RecreateDatabase => format!(
                 "The whole {database} database is dropped and created again, including data that \
@@ -132,16 +124,12 @@ impl RestoreMode {
 
     pub fn description(self) -> &'static str {
         match self {
-            Self::DropSchemas => {
-                "Recommended. Drops every schema in the dump (auth, core, …) with CASCADE, then restores. \
-                 Exact copy of those schemas; other schemas are kept. The user must own the schemas."
-            }
+            Self::DropSchemas => "Gives an exact copy of those schemas. Right for most databases.",
             Self::RecreateDatabase => {
-                "Deletes and recreates the whole database. Exact copy of the dump. \
-                 The user must own the database and may create databases."
+                "Drops the whole database first. Your user needs permission to create databases."
             }
             Self::ReplaceObjects => {
-                "pg_restore --clean only. Leftover local objects can cause errors and mixed old and new data."
+                "Keeps anything not in the dump. Can leave a mix of old and new data."
             }
         }
     }
@@ -522,5 +510,17 @@ mod tests {
         for mode in RestoreMode::ALL {
             assert!(loss(mode).contains("app_db"));
         }
+    }
+
+    #[test]
+    fn dropping_schemas_does_not_promise_to_clear_the_public_schema() {
+        // pg_dump leaves the built-in public schema out of a dump's list of schemas.
+        let loss = RestoreMode::DropSchemas.describe_data_loss("app_db");
+        assert!(loss.contains("In the public schema"));
+        assert!(
+            !RestoreMode::RecreateDatabase
+                .describe_data_loss("app_db")
+                .contains("public")
+        );
     }
 }

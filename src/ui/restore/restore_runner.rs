@@ -1,68 +1,53 @@
-//! Runs manual syncs and one-click "Refresh latest", keeping `AppContext.restore`
+//! Runs restores, downloading the dump first when needed, and keeps `AppContext.restore`
 //! and its log up to date.
 
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use dioxus::core::{Task, spawn_forever};
 use dioxus::prelude::*;
 
 use crate::aws::download::{DownloadProgress, DownloadRequest, download_dump_file};
-use crate::aws::s3::DumpFile;
 use crate::constants::MAX_KEPT_LOG_LINES;
 use crate::database::log_line::{LogLevel, LogLine, RestoreLog};
 use crate::database::restore::{
     RestoreExit, RestorePhase, RestoreRequest, detect_started_phase, parse_ignored_error_count,
     run_restore, stop_restore,
 };
-use crate::database::target::{DatabaseTarget, DumpSource};
+use crate::database::target::DatabaseTarget;
 use crate::error::AppError;
 use crate::format::format_duration;
+use crate::local_copies::remember_local_name;
 use crate::local_files::display_local_path;
 use crate::ui::app_context::AppContext;
-use crate::ui::downloads::remember_local_name;
+use crate::ui::restore::dump_plan::DumpPlan;
 use crate::ui::state::{RestoreJob, RestoreResult, RestoreState};
 
-/// Everything "Refresh latest" needs, decided before the user confirms.
+/// Everything a restore needs, decided before the user confirms.
 #[derive(Clone, Debug, PartialEq)]
-pub struct RefreshPlan {
+pub struct RestorePlan {
     pub target: DatabaseTarget,
-    pub source: DumpSource,
-    pub latest_dump: DumpFile,
-    pub local_file_name: String,
-    /// False when the latest dump is already on disk with the right size.
-    pub should_download: bool,
+    pub dump: DumpPlan,
     pub password: Option<String>,
 }
 
-/// Restores a dump that is already on disk.
-pub fn start_restore(app: AppContext, request: RestoreRequest, job: RestoreJob) {
-    let started_at = begin_job(
-        app,
-        &job,
-        RestorePhase::CheckingDump,
-        format!(
-            "Restoring {} into {} ({})",
-            job.dump_name,
-            job.database,
-            request.target.connection_label()
-        ),
-    );
-    // Tied to the app, not a component: switching tabs must not stop a restore.
-    let task = spawn_forever(run_restore_stage(app, request, job, started_at));
-    set_task(app.restore, task);
-}
-
-/// Downloads the latest dump if needed, then restores it: one click, one job.
-pub fn start_refresh(app: AppContext, plan: RefreshPlan) {
+/// Downloads the dump if needed, then restores it: one job with one Cancel.
+/// Returns false, changing nothing, while another restore is running or the dump is still
+/// being downloaded.
+pub fn start_restore(app: AppContext, plan: RestorePlan) -> bool {
+    if !app.can_start_restore() || app.is_file_in_use(&plan.dump.path) {
+        return false;
+    }
+    let mut is_log_open = app.is_log_open;
+    is_log_open.set(false);
     let job = RestoreJob {
-        dump_name: plan.local_file_name.clone(),
-        target_name: plan.target.name.clone(),
+        dump_name: plan.dump.file_name.clone(),
+        dump_path: plan.dump.path.clone(),
+        target_id: plan.target.id.clone(),
         database: plan.target.database.clone(),
-        is_download_included: true,
+        is_download_included: plan.dump.download.is_some(),
         restore_mode: plan.target.restore_mode,
     };
-    let first_phase = if plan.should_download {
+    let first_phase = if job.is_download_included {
         RestorePhase::Downloading
     } else {
         RestorePhase::CheckingDump
@@ -72,46 +57,42 @@ pub fn start_refresh(app: AppContext, plan: RefreshPlan) {
         &job,
         first_phase,
         format!(
-            "Refreshing {} with the latest dump from {}",
-            job.database,
-            plan.source.s3_location()
+            "Restoring {} into {}",
+            job.dump_name,
+            plan.target.connection_label()
         ),
     );
 
+    // Tied to the app, not a component: switching screens must not stop a restore.
     let task = spawn_forever(async move {
-        let destination = app.settings.peek().download_path_for(&plan.local_file_name);
-        if plan.should_download {
-            if let Err(error) = download_latest(app, &plan, destination.clone()).await {
-                finish_job(
-                    app,
-                    job,
-                    RestoreResult::Failed(error.to_string()),
-                    started_at,
-                    RestorePhase::Downloading,
-                );
-                return;
-            }
-        } else {
-            append_log_line(
-                app.restore_log,
-                LogLine::note(
-                    LogLevel::Info,
-                    format!(
-                        "Latest dump is already on disk: {}",
-                        display_local_path(&destination)
-                    ),
-                ),
-            );
+        if let Some(download) = &plan.dump.download
+            && let Err(error) = download_planned_dump(app, &plan.dump, download).await
+        {
+            let result = RestoreResult::Failed(error.to_string());
+            finish_job(app, job, result, started_at, RestorePhase::Downloading);
+            return;
         }
-
         let request = RestoreRequest {
-            dump_path: destination,
+            dump_path: plan.dump.path,
             target: plan.target,
             password: plan.password,
         };
         run_restore_stage(app, request, job, started_at).await;
     });
     set_task(app.restore, task);
+    true
+}
+
+/// Clears a finished restore from the activity bar.
+pub fn dismiss_restore(app: AppContext) {
+    if app.restore.peek().is_running() {
+        return;
+    }
+    let (mut restore, mut restore_log, mut is_log_open) =
+        (app.restore, app.restore_log, app.is_log_open);
+    restore.set(RestoreState::Idle);
+    restore_log.set(RestoreLog::default());
+    is_log_open.set(false);
 }
 
 /// Stops whatever is running: the restore script (by signal) or the download (by
@@ -150,44 +131,39 @@ pub fn cancel_restore(app: AppContext) {
     }
 }
 
-async fn download_latest(
+async fn download_planned_dump(
     app: AppContext,
-    plan: &RefreshPlan,
-    destination: PathBuf,
+    dump: &DumpPlan,
+    request: &DownloadRequest,
 ) -> Result<(), AppError> {
     append_log_line(
         app.restore_log,
         LogLine::note(
             LogLevel::Info,
             format!(
-                "Downloading {} → {}",
-                plan.latest_dump.key,
-                display_local_path(&destination)
+                "Downloading {} to {}",
+                request.key,
+                display_local_path(&request.destination)
             ),
         ),
     );
-    let request = DownloadRequest {
-        profile: plan.source.profile.clone(),
-        bucket: plan.source.bucket.clone(),
-        key: plan.latest_dump.key.clone(),
-        destination,
-    };
-    download_dump_file(&request, |progress| {
+    download_dump_file(request, |progress| {
         set_download_progress(app.restore, progress);
     })
     .await?;
 
-    remember_local_name(
-        app.settings,
-        &plan.latest_dump.key,
-        plan.local_file_name.clone(),
-    );
+    let mut settings = app.settings;
+    settings.with_mut(|settings| {
+        remember_local_name(
+            settings,
+            &request.bucket,
+            &request.key,
+            dump.file_name.clone(),
+        );
+    });
     append_log_line(
         app.restore_log,
-        LogLine::note(
-            LogLevel::Success,
-            format!("Downloaded {}", plan.local_file_name),
-        ),
+        LogLine::note(LogLevel::Success, format!("Downloaded {}", dump.file_name)),
     );
     Ok(())
 }
@@ -256,6 +232,10 @@ fn finish_job(
         app.restore_log,
         build_summary_log_line(&result, &job, elapsed),
     );
+    if result.should_open_log() {
+        let mut is_log_open = app.is_log_open;
+        is_log_open.set(true);
+    }
     let mut restore = app.restore;
     restore.set(RestoreState::Finished {
         job,
@@ -316,7 +296,7 @@ fn classify_restore_result(
             }
         }
         (Ok(RestoreExit::Failed { exit_code }), _) => RestoreResult::Failed(format!(
-            "The restore script stopped with exit code {exit_code}. Filter the log by Errors to see why."
+            "The restore stopped with exit code {exit_code}. The log shows why."
         )),
         (Ok(RestoreExit::Stopped), _) => RestoreResult::Cancelled,
         (Err(error), _) => RestoreResult::Failed(error.to_string()),
@@ -332,10 +312,7 @@ fn build_summary_log_line(result: &RestoreResult, job: &RestoreJob, elapsed: Dur
     match result {
         RestoreResult::Succeeded => LogLine::note(
             LogLevel::Success,
-            format!(
-                "✓ {} refreshed from {} in {took}",
-                job.database, job.dump_name
-            ),
+            format!("{} restored from {} in {took}", job.database, job.dump_name),
         ),
         RestoreResult::CompletedWithErrors {
             ignored_error_count,
@@ -345,7 +322,7 @@ fn build_summary_log_line(result: &RestoreResult, job: &RestoreJob, elapsed: Dur
                 "Finished in {took}, but pg_restore skipped {ignored_error_count} item(s) that failed."
             ),
         ),
-        RestoreResult::Failed(message) => LogLine::note(LogLevel::Error, format!("✗ {message}")),
+        RestoreResult::Failed(message) => LogLine::note(LogLevel::Error, message.clone()),
         RestoreResult::Cancelled => LogLine::note(
             LogLevel::Warning,
             format!(

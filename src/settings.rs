@@ -26,38 +26,6 @@ pub struct Settings {
     pub downloaded_files: BTreeMap<String, String>,
     /// Where dumps are saved; `None` means the default, `~/Downloads`.
     pub custom_download_folder: Option<PathBuf>,
-    /// How the Backups list is laid out.
-    pub dump_list_view: DumpListView,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum DumpListView {
-    #[default]
-    List,
-    Grid,
-    Compact,
-}
-
-impl DumpListView {
-    pub const ALL: [Self; 3] = [Self::List, Self::Grid, Self::Compact];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::List => "☰ List",
-            Self::Grid => "▦ Grid",
-            Self::Compact => "≡ Compact",
-        }
-    }
-
-    /// CSS class on the list, which switches the layout.
-    pub fn css_class(self) -> &'static str {
-        match self {
-            Self::List => "list-view",
-            Self::Grid => "grid-view",
-            Self::Compact => "compact-view",
-        }
-    }
 }
 
 impl Settings {
@@ -69,14 +37,6 @@ impl Settings {
 
     pub fn download_path_for(&self, file_name: &str) -> PathBuf {
         self.download_folder().join(file_name)
-    }
-
-    /// The local file name a dump was (or will be) saved under.
-    pub fn local_file_name(&self, s3_key: &str, s3_file_name: &str) -> String {
-        self.downloaded_files
-            .get(s3_key)
-            .cloned()
-            .unwrap_or_else(|| s3_file_name.to_string())
     }
 }
 
@@ -253,32 +213,12 @@ mod tests {
                 "prod_2026-11-20.dump".to_string(),
             )]),
             custom_download_folder: Some(PathBuf::from("/Volumes/Backups/dumps")),
-            dump_list_view: DumpListView::Grid,
         };
 
         write_settings(&path, &settings).unwrap();
         assert_eq!(read_settings(&path).unwrap(), settings);
 
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn local_file_name_prefers_the_name_used_when_downloading() {
-        let settings = Settings {
-            downloaded_files: BTreeMap::from([(
-                "backups/2026.dump".to_string(),
-                "prod_2026.dump".to_string(),
-            )]),
-            ..Settings::default()
-        };
-        assert_eq!(
-            settings.local_file_name("backups/2026.dump", "2026.dump"),
-            "prod_2026.dump"
-        );
-        assert_eq!(
-            settings.local_file_name("backups/other.dump", "other.dump"),
-            "other.dump"
-        );
     }
 
     #[test]

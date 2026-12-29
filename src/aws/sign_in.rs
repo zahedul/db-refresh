@@ -92,13 +92,7 @@ pub async fn check_sign_in(profile: &str, kind: &SignInKind) -> SignInStatus {
             return SignInStatus::NotChecked;
         }
     };
-    let cache_contents = env::home_dir()
-        .map(|home| {
-            home.join(SSO_CACHE_FOLDER)
-                .join(build_cache_file_name(cache_name))
-        })
-        .and_then(|path| fs::read_to_string(path).ok());
-    match read_cached_login(cache_contents.as_deref(), read_current_epoch_secs()) {
+    match find_cached_login(cache_name) {
         CachedLogin::Valid => SignInStatus::SignedIn,
         CachedLogin::Expired => SignInStatus::LoginExpired,
         // Being offline and being refused look alike here, so a failure proves nothing.
@@ -114,7 +108,21 @@ pub fn suggest_sign_in_command(error: &AppError) -> Option<String> {
     let AppError::CredentialsUnavailable { profile, .. } = error else {
         return None;
     };
-    matches!(read_sign_in(profile), SignInKind::Sso { .. }).then(|| build_sign_in_command(profile))
+    let SignInKind::Sso { cache_name } = read_sign_in(profile) else {
+        return None;
+    };
+    // A login that is still valid points to another cause, such as being offline.
+    (find_cached_login(&cache_name) != CachedLogin::Valid).then(|| build_sign_in_command(profile))
+}
+
+fn find_cached_login(cache_name: &str) -> CachedLogin {
+    let cache_contents = env::home_dir()
+        .map(|home| {
+            home.join(SSO_CACHE_FOLDER)
+                .join(build_cache_file_name(cache_name))
+        })
+        .and_then(|path| fs::read_to_string(path).ok());
+    read_cached_login(cache_contents.as_deref(), read_current_epoch_secs())
 }
 
 pub fn build_sign_in_command(profile: &str) -> String {
