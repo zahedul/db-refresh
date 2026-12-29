@@ -12,11 +12,16 @@
   Rust · Dioxus 0.7 · AWS SDK for Rust · macOS 13+ (Apple Silicon)
 </p>
 
+<p align="center">
+  <img src="docs/images/download.png" width="800" alt="Download tab: S3 source on the left, and a list of production and staging dumps with their size, age and download buttons">
+</p>
+
 ---
 
 ## Contents
 
 - [Why](#why)
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [How it works](#how-it-works)
 - [Tech stack](#tech-stack)
@@ -37,6 +42,18 @@
 Refreshing a local database from production backups usually means: find the newest dump in S3, download a gigabyte, edit a restore script with the right file name and database, run it, and scroll through `pg_restore` output looking for errors. DB Refresh turns that into one button, works for many databases and projects side by side, and keeps passwords in the macOS Keychain instead of shell scripts.
 
 End-user documentation lives in [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) and in the app's **Help** tab.
+
+---
+
+## Screenshots
+
+The **Download** tab is shown at the top of this page. On the **Sync database** tab, **Refresh latest** restores a database's newest dump, and the **Restore** panel restores any dump you choose:
+
+<p align="center">
+  <img src="docs/images/sync-database.png" width="800" alt="Sync database tab: saved databases with Refresh latest buttons, and the Restore panel with a dump and a database selected">
+</p>
+
+The names and files shown are made-up examples.
 
 ---
 
@@ -287,6 +304,7 @@ Network, Keychain and database operations are verified manually in the app (they
 ├── Dioxus.toml                  App name, bundle id, icon, macOS settings
 ├── assets/main.css              All styles (palette as CSS variables, light/dark)
 ├── docs/USER_GUIDE.md           End-user manual (also the in-app Help tab)
+├── docs/images/                 README screenshots (made-up data only)
 ├── icons/                       icon.svg (source), icon.png, AppIcon.icns
 ├── scripts/
 │   ├── restore-postgres.sh      Restore steps (compiled into the app)
