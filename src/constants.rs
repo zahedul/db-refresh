@@ -10,7 +10,7 @@ use objc2_local_authentication::LAError;
 
 // ===== App window =====
 
-pub const APP_TITLE: &str = "DB Refresh";
+pub const APP_TITLE: &str = "Decant";
 pub const WINDOW_SIZE: LogicalSize<f64> = LogicalSize::new(1200.0, 800.0);
 pub const MIN_WINDOW_SIZE: LogicalSize<f64> = LogicalSize::new(960.0, 640.0);
 pub const MAIN_CSS: Asset = asset!("/assets/main.css");
@@ -20,11 +20,14 @@ pub const USER_GUIDE_MARKDOWN: &str = include_str!("../docs/USER_GUIDE.md");
 // ===== Settings =====
 
 /// Folder under `~/Library/Application Support`.
-pub const APP_FOLDER_NAME: &str = "db-refresh";
+pub const APP_FOLDER_NAME: &str = "decant";
+/// The folder used while the app was called DB Refresh; still read on the first launch.
+pub const LEGACY_APP_FOLDER_NAME: &str = "db-refresh";
 pub const SETTINGS_FILE_NAME: &str = "settings.json";
 
 // ===== Keychain =====
 
+/// Keeps the app's former name: renaming it would lose every saved password.
 pub const KEYCHAIN_SERVICE: &str = "dev.dbrefresh.app";
 /// One Keychain item holds every database password (see `database::credentials`).
 pub const KEYCHAIN_VAULT_ACCOUNT: &str = "database-passwords";

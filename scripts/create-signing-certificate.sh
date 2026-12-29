@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # Creates a self-signed code-signing certificate in your login Keychain, used by
-# scripts/build-release.sh to sign DB Refresh.
+# scripts/build-release.sh to sign Decant.
 #
 # Why: macOS remembers which app may read a Keychain item by its code signature.
 # Ad-hoc signatures change on every build, so macOS asks for your Mac password again

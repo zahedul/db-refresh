@@ -503,7 +503,7 @@ mod tests {
 
     #[tokio::test]
     async fn parts_written_out_of_order_produce_the_right_file() {
-        let destination = std::env::temp_dir().join("db-refresh-parts-test.dump");
+        let destination = std::env::temp_dir().join("decant-parts-test.dump");
         let partial_file = PartialFile::create(&destination, 10).unwrap();
 
         // Later part first, as happens when parallel parts finish in any order.
@@ -523,7 +523,7 @@ mod tests {
 
     #[test]
     fn partial_file_is_deleted_when_dropped_unfinished() {
-        let destination = std::env::temp_dir().join("db-refresh-drop-test.dump");
+        let destination = std::env::temp_dir().join("decant-drop-test.dump");
         let partial_file = PartialFile::create(&destination, 1024).unwrap();
         let partial_path = partial_file.path.clone();
         assert!(partial_path.exists());

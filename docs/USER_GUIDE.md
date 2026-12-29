@@ -1,6 +1,6 @@
-# DB Refresh - User Guide
+# Decant - User Guide
 
-DB Refresh keeps a local PostgreSQL database up to date with your backups. It finds database dumps in an S3 bucket, downloads them to your Mac, and restores them into a local database - for any project, as often as you like.
+Decant keeps a local PostgreSQL database up to date with your backups. It finds database dumps in an S3 bucket, downloads them to your Mac, and restores them into a local database - for any project, as often as you like.
 
 **Typical day:** open the app → **⇄ Sync database** → click **Refresh latest** on your database → confirm. That's it.
 
@@ -19,12 +19,12 @@ You need:
 
 ## 2. Install
 
-1. Open the `.dmg` file and drag **DB Refresh** into **Applications**.
-2. Open DB Refresh from Applications. The first time, macOS blocks it because it isn't from the App Store.
+1. Open the `.dmg` file and drag **Decant** into **Applications**.
+2. Open Decant from Applications. The first time, macOS blocks it because it isn't from the App Store.
 3. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. You only do this once.
 
 Prefer Terminal? Instead of steps 2–3, run once:
-`xattr -dr com.apple.quarantine "/Applications/DB Refresh.app"`
+`xattr -dr com.apple.quarantine "/Applications/Decant.app"`
 
 The app has three tabs at the top: **↓ Download**, **⇄ Sync database** and **? Help** (this guide).
 
@@ -53,7 +53,7 @@ Repeat for every database you refresh (for example one per project, or staging a
 
 ### What is a "Dump prefix"?
 
-If your dump files are named like `prod_2026-11-20.dump` and `stg_2026-11-20.dump`, the part before the `_` tells which database they belong to. Give each database its prefix (`prod`, `stg`) and DB Refresh picks the right database automatically whenever you choose such a file.
+If your dump files are named like `prod_2026-11-20.dump` and `stg_2026-11-20.dump`, the part before the `_` tells which database they belong to. Give each database its prefix (`prod`, `stg`) and Decant picks the right database automatically whenever you choose such a file.
 
 Your dumps don't have a prefix? You can add one when downloading (see *Quick names* below).
 
@@ -64,7 +64,7 @@ Your dumps don't have a prefix? You can add one when downloading (see *Quick nam
 On the **⇄ Sync database** tab, every database with a one-click source has a **Refresh latest** button.
 
 1. Click **Refresh latest**.
-2. DB Refresh finds the newest dump and shows what it will do:
+2. Decant finds the newest dump and shows what it will do:
    - the dump's name, size and age,
    - whether it must be downloaded or is **already on disk**,
    - which database it will replace.
@@ -144,7 +144,7 @@ Shortcut: **⇄ Sync…** on a downloaded dump in the Backups list opens this sc
 
 | What | Where |
 |---|---|
-| Bucket, folder, databases (no passwords) | `~/Library/Application Support/db-refresh/settings.json` |
+| Bucket, folder, databases (no passwords) | `~/Library/Application Support/decant/settings.json` |
 | Database passwords | macOS **Keychain** (encrypted), under `dev.dbrefresh.app` |
 | Downloaded dumps | `~/Downloads` by default, or the folder you chose with **Save to** |
 
@@ -170,7 +170,7 @@ A new backup was uploaded under the same name during your download, so the app s
 The settings file was damaged, so the app started with defaults. The message says where the old file was kept. Add your databases again, or quit the app, repair that file and rename it back to `settings.json`. If the message says the file could not be set aside, changes are not saved until you fix or move it and reopen the app.
 
 **Downloads are slow**
-DB Refresh fetches 8 parts of a dump at once. If it's still slow, the limit is usually your network or VPN - try without the VPN if your setup allows it.
+Decant fetches 8 parts of a dump at once. If it's still slow, the limit is usually your network or VPN - try without the VPN if your setup allows it.
 
 **"psql is not installed"**
 Run `brew install libpq` in Terminal.
@@ -184,7 +184,7 @@ Click **Always Allow**. Builds signed with the app's signing certificate keep th
 **"Touch ID was cancelled, so the saved password was not used"**
 You dismissed the fingerprint prompt. Sync again and confirm with Touch ID, or type the password in the dialog instead.
 
-**"DB Refresh can't be opened" / "is damaged"**
+**"Decant can't be opened" / "is damaged"**
 See *Install* above: **Open Anyway** in Privacy & Security, or the `xattr` command.
 
 **"cannot drop schema … because other objects depend on it" and "schema … already exists"**
@@ -210,4 +210,4 @@ Yes. Add one database per project, each with its own one-click source (bucket an
 Delete old `.dump` files from your download folder (use **Show in Finder**).
 
 **How do I uninstall?**
-Drag **DB Refresh** from Applications to the Trash. To remove its data too, delete `~/Library/Application Support/db-refresh/`, the downloaded `.dump` files, and the `dev.dbrefresh.app` items in Keychain Access.
+Drag **Decant** from Applications to the Trash. To remove its data too, delete `~/Library/Application Support/decant/`, the downloaded `.dump` files, and the `dev.dbrefresh.app` items in Keychain Access.

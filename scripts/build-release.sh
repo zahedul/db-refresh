@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Builds a shareable macOS release of DB Refresh: a signed .app inside a
+# Builds a shareable macOS release of Decant: a signed .app inside a
 # drag-to-install .dmg, plus a SHA-256 checksum, written to dist/.
 #
 # Usage:
@@ -19,16 +19,17 @@ set -Eeuo pipefail
 
 cd "$(dirname "$0")/.."
 
-APP_NAME="DB Refresh"
-CRATE_NAME="db-refresh"
+APP_NAME="Decant"
+CRATE_NAME="decant"
 BUNDLE_DIR="target/dx/${CRATE_NAME}/bundle/macos/macos"
 OUT_DIR="dist"
 
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)"
 ARCH="$(uname -m)"
-DMG_PATH="${OUT_DIR}/DB-Refresh-${VERSION}-${ARCH}.dmg"
+DMG_PATH="${OUT_DIR}/Decant-${VERSION}-${ARCH}.dmg"
 SIGNING_IDENTITY="${SIGNING_IDENTITY:-}"
 # Created by scripts/create-signing-certificate.sh; used when no Developer ID is set.
+# Keeps the former app name so certificates that already exist stay valid.
 LOCAL_IDENTITY="DB Refresh Local Signing"
 NOTARY_PROFILE="${NOTARY_PROFILE:-}"
 

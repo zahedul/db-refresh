@@ -70,7 +70,7 @@ pub fn DownloadFolderControl() -> Element {
     }
 }
 
-/// The folder's own name (`db-refresh-dumps`), or the whole path for `/`.
+/// The folder's own name (`decant-dumps`), or the whole path for `/`.
 fn name_folder(folder: &Path) -> String {
     folder
         .file_name()
