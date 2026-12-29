@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::{env, fs, io};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AwsFileKind {
+pub(crate) enum AwsFileKind {
     Config,
     Credentials,
 }
@@ -36,7 +36,40 @@ pub fn choose_profile(profile_names: &[String], current_profile: Option<&str>) -
     profile_names.first().cloned()
 }
 
-fn read_aws_file(file_kind: AwsFileKind) -> io::Result<Option<String>> {
+/// The value of `name` in the profile's section.
+pub(crate) fn read_profile_setting(
+    contents: &str,
+    file_kind: AwsFileKind,
+    profile: &str,
+    name: &str,
+) -> Option<String> {
+    let mut is_in_profile = false;
+    for line in contents.lines() {
+        if let Some(section) = parse_section_header(line) {
+            is_in_profile = extract_profile_name(section, file_kind).as_deref() == Some(profile);
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=').filter(|_| is_in_profile) else {
+            continue;
+        };
+        if key.trim() == name && !value.trim().is_empty() {
+            return Some(value.trim().to_string());
+        }
+    }
+    None
+}
+
+/// For settings that may be secret: tells whether one is there without handing it out.
+pub(crate) fn has_profile_setting(
+    contents: &str,
+    file_kind: AwsFileKind,
+    profile: &str,
+    name: &str,
+) -> bool {
+    read_profile_setting(contents, file_kind, profile, name).is_some()
+}
+
+pub(crate) fn read_aws_file(file_kind: AwsFileKind) -> io::Result<Option<String>> {
     let Some(path) = resolve_aws_file_path(file_kind) else {
         return Ok(None);
     };

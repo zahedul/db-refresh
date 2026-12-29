@@ -10,6 +10,7 @@ use aws_sdk_s3::types::Object;
 
 use crate::aws::s3_path::contains_ignoring_case;
 use crate::constants::{MAX_FOLDER_LIST_PAGES, MAX_SCANNED_OBJECTS, S3_FOLDER_SEPARATOR};
+use crate::database::target::DumpSource;
 use crate::dump_name::{extract_dump_group, has_dump_extension};
 use crate::error::AppError;
 
@@ -19,6 +20,17 @@ pub struct SearchRequest {
     pub bucket: String,
     pub prefix: String,
     pub name_filter: String,
+}
+
+impl From<&DumpSource> for SearchRequest {
+    fn from(source: &DumpSource) -> Self {
+        Self {
+            profile: source.profile.clone(),
+            bucket: source.bucket.clone(),
+            prefix: source.folder_prefix.clone(),
+            name_filter: source.name_filter.clone(),
+        }
+    }
 }
 
 impl SearchRequest {
@@ -111,6 +123,16 @@ impl SearchResult {
         }
         find_latest_file_per_group(&self.dump_files)
     }
+
+    /// `Ok(None)` when nothing matched; an error when newer dumps may have been missed.
+    pub fn newest_dump(&self) -> Result<Option<&DumpFile>, AppError> {
+        if self.is_truncated {
+            return Err(AppError::TooManyObjects {
+                location: self.request.s3_location(),
+            });
+        }
+        Ok(self.dump_files.first())
+    }
 }
 
 pub async fn search_dump_files(request: SearchRequest) -> Result<SearchResult, AppError> {
@@ -172,6 +194,11 @@ pub async fn list_folders(
 }
 
 pub(crate) async fn build_client(profile: &str) -> Result<Client, AppError> {
+    Ok(Client::new(&load_profile_config(profile).await?))
+}
+
+/// The profile's settings, once its credentials are known to work.
+pub(crate) async fn load_profile_config(profile: &str) -> Result<SdkConfig, AppError> {
     let sdk_config = aws_config::defaults(BehaviorVersion::latest())
         .profile_name(profile)
         .load()
@@ -183,8 +210,7 @@ pub(crate) async fn build_client(profile: &str) -> Result<Client, AppError> {
         });
     }
     ensure_credentials_available(&sdk_config, profile).await?;
-
-    Ok(Client::new(&sdk_config))
+    Ok(sdk_config)
 }
 
 // Resolving credentials up front turns "SSO token expired" into a clear message
@@ -435,5 +461,30 @@ mod tests {
         .trimmed();
         assert_eq!(request.s3_location(), "s3://my-bucket/backups/");
         assert_eq!(request.name_filter, "prod_");
+    }
+
+    #[test]
+    fn newest_dump_is_refused_after_an_incomplete_search() {
+        let result = |is_truncated| SearchResult {
+            request: SearchRequest {
+                profile: "default".to_string(),
+                bucket: "my-backups".to_string(),
+                prefix: "prod/".to_string(),
+                name_filter: String::new(),
+            },
+            dump_files: vec![DumpFile {
+                key: "prod/new.dump".to_string(),
+                size_bytes: 1,
+                last_modified_epoch_secs: Some(2),
+            }],
+            is_truncated,
+        };
+        assert!(matches!(
+            result(true).newest_dump(),
+            Err(AppError::TooManyObjects { .. })
+        ));
+        let complete = result(false);
+        let newest = complete.newest_dump().unwrap().unwrap();
+        assert_eq!(newest.key, "prod/new.dump");
     }
 }
