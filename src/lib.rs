@@ -9,6 +9,7 @@ pub mod database;
 pub mod dump_name;
 pub mod error;
 pub mod format;
+pub mod local_copies;
 pub mod local_files;
 pub mod settings;
 pub mod ui;

@@ -6,7 +6,7 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use aws_sdk_s3::Client;
 use aws_sdk_s3::config::http::HttpResponse;
@@ -76,6 +76,7 @@ struct ObjectInfo {
     /// Every part is requested with `If-Match: <etag>`, so a file replaced mid-download
     /// fails clearly instead of mixing two versions.
     e_tag: Option<String>,
+    last_modified: Option<SystemTime>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,7 +136,7 @@ pub async fn download_dump_file(
             expected_bytes: total_bytes,
         });
     }
-    partial_file.finish(&request.destination)?;
+    partial_file.finish(&request.destination, object.last_modified)?;
     on_progress(final_progress);
     Ok(())
 }
@@ -199,6 +200,9 @@ async fn describe_object(
     Ok(ObjectInfo {
         size_bytes,
         e_tag: head.e_tag().map(str::to_string),
+        last_modified: head
+            .last_modified()
+            .and_then(|time| SystemTime::try_from(*time).ok()),
     })
 }
 
@@ -325,7 +329,12 @@ impl PartialFile {
         Ok(next_offset)
     }
 
-    fn finish(mut self, destination: &Path) -> Result<(), AppError> {
+    /// The file keeps the backup's own time, so lists show when it was backed up.
+    fn finish(mut self, destination: &Path, backed_up: Option<SystemTime>) -> Result<(), AppError> {
+        if let Some(backed_up) = backed_up {
+            // Only the shown date depends on it, so a failure is not worth losing the file.
+            let _ = self.file.set_modified(backed_up);
+        }
         fs::rename(&self.path, destination)
             .map_err(|error| to_file_system_error(destination, &error))?;
         self.is_finished = true;
@@ -515,9 +524,12 @@ mod tests {
             .write_batch(0, &mut b"hello".to_vec())
             .await
             .unwrap();
-        partial_file.finish(&destination).unwrap();
+        let backed_up = SystemTime::UNIX_EPOCH + Duration::from_secs(1_763_611_396);
+        partial_file.finish(&destination, Some(backed_up)).unwrap();
 
         assert_eq!(fs::read(&destination).unwrap(), b"helloworld");
+        let modified = fs::metadata(&destination).unwrap().modified().unwrap();
+        assert_eq!(modified, backed_up);
         fs::remove_file(&destination).unwrap();
     }
 
