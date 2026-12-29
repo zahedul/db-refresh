@@ -21,7 +21,8 @@ pub struct Settings {
     pub bucket: String,
     pub folder_prefix: String,
     pub database_targets: Vec<DatabaseTarget>,
-    /// S3 key -> local file name, for dumps saved under a different name than in S3.
+    /// `s3://bucket/key` -> local file name. Older entries hold only the key; both are
+    /// read and written through `local_copies`.
     pub downloaded_files: BTreeMap<String, String>,
     /// Where dumps are saved; `None` means the default, `~/Downloads`.
     pub custom_download_folder: Option<PathBuf>,
@@ -107,7 +108,31 @@ pub fn load_settings() -> LoadedSettings {
     ) else {
         return LoadedSettings::without_warning(Settings::default());
     };
-    load_settings_from(choose_settings_source(&current, &legacy))
+    load_settings_from_either(&current, &legacy)
+}
+
+fn load_settings_from_either(current: &Path, legacy: &Path) -> LoadedSettings {
+    let source = choose_settings_source(current, legacy);
+    if source != legacy {
+        return load_settings_from(source);
+    }
+    // The former folder belongs to the older app, so it is only ever read. Saving goes to
+    // the current folder, which cannot overwrite it.
+    match read_settings(legacy) {
+        Ok(settings) => LoadedSettings::without_warning(settings),
+        Err(error) => {
+            tracing::warn!("Unreadable settings at {}: {error}", legacy.display());
+            LoadedSettings {
+                settings: Settings::default(),
+                warning: Some(format!(
+                    "The settings saved by DB Refresh could not be read, so the app started with \
+                     defaults. The old file is still at {}.",
+                    display_local_path(legacy)
+                )),
+                can_autosave: true,
+            }
+        }
+    }
 }
 
 /// The settings saved under the app's former name, until there are current ones.
@@ -309,7 +334,7 @@ mod tests {
         let legacy = root.join("old").join(SETTINGS_FILE_NAME);
         write_file(&legacy, "{ not json");
 
-        let loaded = load_settings_from(choose_settings_source(&current, &legacy));
+        let loaded = load_settings_from_either(&current, &legacy);
 
         assert!(loaded.warning.is_some());
         assert!(!current.exists());
@@ -377,5 +402,30 @@ mod tests {
         assert!(read_settings(&path).is_err());
 
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn the_former_settings_folder_is_never_changed() {
+        let root = env::temp_dir().join("decant-legacy-untouched");
+        let _ = fs::remove_dir_all(&root);
+        let current = root.join("new").join(SETTINGS_FILE_NAME);
+        let legacy = root.join("old").join(SETTINGS_FILE_NAME);
+        write_file(&legacy, "{ not json");
+
+        let loaded = load_settings_from_either(&current, &legacy);
+
+        assert!(loaded.warning.is_some());
+        assert!(loaded.can_autosave, "saving goes to the new folder");
+        assert_eq!(fs::read_to_string(&legacy).unwrap(), "{ not json");
+        assert_eq!(fs::read_dir(root.join("old")).unwrap().count(), 1);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn options_removed_since_they_were_saved_are_ignored() {
+        let settings: Settings =
+            serde_json::from_str(r#"{ "bucket": "my-backups", "dump_list_view": "grid" }"#)
+                .unwrap();
+        assert_eq!(settings.bucket, "my-backups");
     }
 }
