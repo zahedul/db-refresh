@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::constants::{APP_FOLDER_NAME, SETTINGS_FILE_NAME};
 use crate::database::target::DatabaseTarget;
-use crate::local_files::resolve_default_download_folder;
+use crate::format::read_current_epoch_secs;
+use crate::local_files::{display_local_path, resolve_default_download_folder};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 // Missing fields fall back to defaults, so adding a setting later does not break old files.
@@ -78,21 +79,68 @@ impl Settings {
     }
 }
 
-/// Saved settings, or defaults when there are none yet (or the file is unreadable).
-pub fn load_settings() -> Settings {
-    let Some(path) = settings_path() else {
-        return Settings::default();
-    };
-    match read_settings(&path) {
-        Ok(settings) => settings,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Settings::default(),
-        Err(error) => {
-            tracing::warn!(
-                "Ignoring unreadable settings at {}: {error}",
-                path.display()
-            );
-            Settings::default()
+/// Settings read at startup, plus what the user should know about them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoadedSettings {
+    pub settings: Settings,
+    /// Set when the saved file could not be read.
+    pub warning: Option<String>,
+    /// False when saving would overwrite an unreadable file that could not be set aside.
+    pub can_autosave: bool,
+}
+
+impl LoadedSettings {
+    fn without_warning(settings: Settings) -> Self {
+        Self {
+            settings,
+            warning: None,
+            can_autosave: true,
         }
+    }
+}
+
+/// Saved settings, or defaults when there are none yet (or the file is unreadable).
+pub fn load_settings() -> LoadedSettings {
+    let Some(path) = settings_path() else {
+        return LoadedSettings::without_warning(Settings::default());
+    };
+    load_settings_from(&path)
+}
+
+fn load_settings_from(path: &Path) -> LoadedSettings {
+    let read_error = match read_settings(path) {
+        Ok(settings) => return LoadedSettings::without_warning(settings),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return LoadedSettings::without_warning(Settings::default());
+        }
+        Err(error) => error,
+    };
+    tracing::warn!("Unreadable settings at {}: {read_error}", path.display());
+
+    // Autosave would replace the file, and with it every saved database.
+    let kept_path = path.with_extension(format!("unreadable-{}.json", read_current_epoch_secs()));
+    let (warning, can_autosave) = match fs::rename(path, &kept_path) {
+        Ok(()) => (
+            format!(
+                "Your saved settings could not be read, so the app started with defaults. \
+                 The old file was kept as {}.",
+                display_local_path(&kept_path)
+            ),
+            true,
+        ),
+        Err(rename_error) => (
+            format!(
+                "Your saved settings could not be read or set aside ({rename_error}). \
+                 Changes will not be saved until {} is fixed or moved and the app is reopened.",
+                display_local_path(path)
+            ),
+            false,
+        ),
+    };
+    LoadedSettings {
+        settings: Settings::default(),
+        warning: Some(warning),
+        can_autosave,
     }
 }
 
@@ -137,6 +185,8 @@ fn write_settings(path: &Path, settings: &Settings) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     fn temp_settings_path(test_name: &str) -> PathBuf {
@@ -214,6 +264,58 @@ mod tests {
         assert_eq!(settings.bucket, "my-backups");
         assert_eq!(settings.profile, None);
         assert_eq!(settings.folder_prefix, "");
+    }
+
+    #[test]
+    fn missing_file_loads_defaults_without_a_warning() {
+        let path = temp_settings_path("missing");
+        assert_eq!(
+            load_settings_from(&path),
+            LoadedSettings::without_warning(Settings::default())
+        );
+    }
+
+    #[test]
+    fn unreadable_file_is_set_aside_unchanged_with_a_warning() {
+        let path = temp_settings_path("set-aside");
+        let folder = path.parent().unwrap();
+        let _ = fs::remove_dir_all(folder);
+        fs::create_dir_all(folder).unwrap();
+        fs::write(&path, "{ not json").unwrap();
+
+        let loaded = load_settings_from(&path);
+
+        assert_eq!(loaded.settings, Settings::default());
+        assert!(loaded.can_autosave);
+        let kept_files: Vec<PathBuf> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(kept_files.len(), 1);
+        assert_ne!(kept_files[0], path);
+        assert_eq!(fs::read_to_string(&kept_files[0]).unwrap(), "{ not json");
+        let kept_name = kept_files[0].file_name().unwrap().to_string_lossy();
+        assert!(loaded.warning.unwrap().contains(kept_name.as_ref()));
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn autosave_is_off_when_an_unreadable_file_cannot_be_set_aside() {
+        let path = temp_settings_path("read-only");
+        let folder = path.parent().unwrap();
+        fs::create_dir_all(folder).unwrap();
+        fs::write(&path, "{ not json").unwrap();
+        // Renaming needs write access to the folder.
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o555)).unwrap();
+
+        let loaded = load_settings_from(&path);
+
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!loaded.can_autosave);
+        assert!(loaded.warning.is_some());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

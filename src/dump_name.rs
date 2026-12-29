@@ -1,4 +1,7 @@
+use std::path::Path;
+
 use crate::constants::{DUMP_EXTENSION, DUMP_GROUP_SEPARATOR};
+
 /// The part of a dump file name before the first `_`: `prod_2026-11-20.dump` -> `prod`.
 /// Dumps of the same database share it.
 pub fn extract_dump_group(file_name: &str) -> Option<&str> {
@@ -13,6 +16,13 @@ pub fn add_group_prefix(group: &str, file_name: &str) -> String {
         return file_name.to_string();
     }
     format!("{group}{DUMP_GROUP_SEPARATOR}{file_name}")
+}
+
+/// `prod.dump` is a dump; `prod.dump.sha256` and `restore.log` are not.
+pub fn has_dump_extension(file_name: &str) -> bool {
+    Path::new(file_name)
+        .extension()
+        .is_some_and(|extension| extension == DUMP_EXTENSION)
 }
 
 /// Checks a name typed for a download and adds `.dump` when it is missing.
@@ -59,6 +69,14 @@ mod tests {
             "prod_my_backup.dump"
         );
         assert_eq!(add_group_prefix("prod", "prod_2026.dump"), "prod_2026.dump");
+    }
+
+    #[test]
+    fn only_dump_files_have_the_dump_extension() {
+        assert!(has_dump_extension("prod_2026.dump"));
+        for other_file in ["prod.dump.sha256", "restore.log", "prod.dump.part", "dump"] {
+            assert!(!has_dump_extension(other_file), "{other_file}");
+        }
     }
 
     #[test]

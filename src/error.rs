@@ -49,6 +49,12 @@ pub enum AppError {
     #[error("Bucket \"{bucket}\" is in a different region than profile \"{profile}\" uses.")]
     WrongRegion { profile: String, bucket: String },
 
+    #[error(
+        "{location} holds too many files to be sure which dump is the newest. \
+         Edit the database and choose a narrower folder."
+    )]
+    TooManyObjects { location: String },
+
     #[error("S3 request failed: {0}")]
     S3Request(String),
 

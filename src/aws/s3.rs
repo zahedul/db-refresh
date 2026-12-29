@@ -10,7 +10,7 @@ use aws_sdk_s3::types::Object;
 
 use crate::aws::s3_path::contains_ignoring_case;
 use crate::constants::{MAX_FOLDER_LIST_PAGES, MAX_SCANNED_OBJECTS, S3_FOLDER_SEPARATOR};
-use crate::dump_name::extract_dump_group;
+use crate::dump_name::{extract_dump_group, has_dump_extension};
 use crate::error::AppError;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -46,8 +46,8 @@ pub struct DumpFile {
 impl DumpFile {
     fn from_s3_object(object: &Object) -> Option<Self> {
         let key = object.key()?;
-        // Keys ending in '/' are "folder" placeholders, not files.
-        if key.ends_with('/') {
+        // Keys ending in '/' are "folder" placeholders; checksums and logs often sit next to dumps.
+        if key.ends_with('/') || !has_dump_extension(key) {
             return None;
         }
         Some(Self {
@@ -100,6 +100,17 @@ pub struct SearchResult {
     pub request: SearchRequest,
     pub dump_files: Vec<DumpFile>,
     pub is_truncated: bool,
+}
+
+impl SearchResult {
+    /// Keys to badge as "Latest". S3 lists by name, not date, so a search that was cut
+    /// short may have missed newer dumps and has no known latest.
+    pub fn latest_keys(&self) -> HashSet<&str> {
+        if self.is_truncated {
+            return HashSet::new();
+        }
+        find_latest_file_per_group(&self.dump_files)
+    }
 }
 
 pub async fn search_dump_files(request: SearchRequest) -> Result<SearchResult, AppError> {
@@ -224,12 +235,17 @@ async fn list_matching_dump_files(
             .filter(|file| matches_name_filter(&file.key, &request.name_filter));
         dump_files.extend(matching_files);
 
-        if scanned_object_count >= MAX_SCANNED_OBJECTS {
+        if should_stop_scanning(scanned_object_count, page.is_truncated().unwrap_or(false)) {
             return Ok((dump_files, true));
         }
     }
 
     Ok((dump_files, false))
+}
+
+/// Whether listing must stop here with objects left unseen.
+fn should_stop_scanning(scanned_object_count: usize, has_more_pages: bool) -> bool {
+    has_more_pages && scanned_object_count >= MAX_SCANNED_OBJECTS
 }
 
 fn to_app_error(error: SdkError<ListObjectsV2Error>, profile: &str, bucket: &str) -> AppError {
@@ -373,6 +389,39 @@ mod tests {
             DumpFile::from_s3_object(&file).map(|f| f.size_bytes),
             Some(42)
         );
+    }
+
+    #[test]
+    fn other_files_next_to_a_dump_are_not_dump_files() {
+        for key in ["backups/prod.dump.sha256", "backups/restore.log"] {
+            let object = Object::builder().key(key).size(42).build();
+            assert_eq!(DumpFile::from_s3_object(&object), None, "{key}");
+        }
+    }
+
+    #[test]
+    fn scanning_stops_at_the_limit_only_when_more_objects_remain() {
+        assert!(should_stop_scanning(MAX_SCANNED_OBJECTS, true));
+        assert!(!should_stop_scanning(MAX_SCANNED_OBJECTS, false));
+        assert!(!should_stop_scanning(MAX_SCANNED_OBJECTS - 1, true));
+    }
+
+    #[test]
+    fn nothing_is_latest_when_the_search_was_cut_short() {
+        let mut result = SearchResult {
+            request: SearchRequest {
+                profile: "default".to_string(),
+                bucket: "my-bucket".to_string(),
+                prefix: String::new(),
+                name_filter: String::new(),
+            },
+            dump_files: vec![dump_file("prod_1.dump", Some(1))],
+            is_truncated: false,
+        };
+        assert_eq!(result.latest_keys(), HashSet::from(["prod_1.dump"]));
+
+        result.is_truncated = true;
+        assert!(result.latest_keys().is_empty());
     }
 
     #[test]

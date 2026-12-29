@@ -16,9 +16,16 @@ use crate::ui::sync::SyncView;
 /// Root component: shared state, the tab bar and the active view.
 #[component]
 pub fn App() -> Element {
-    let settings = use_signal(load_settings);
+    let loaded = use_hook(load_settings);
+    let can_autosave = loaded.can_autosave;
+    let settings = use_signal(|| loaded.settings);
+    let settings_warning = use_signal(|| loaded.warning);
     // Re-runs whenever settings change, from any view, so nothing needs an explicit save.
-    use_effect(move || save_settings(&settings.read()));
+    use_effect(move || {
+        if can_autosave {
+            save_settings(&settings.read());
+        }
+    });
 
     let app = use_context_provider(|| AppContext {
         view: Signal::new(AppView::Download),
@@ -46,6 +53,7 @@ pub fn App() -> Element {
         document::Stylesheet { href: MAIN_CSS }
         div { class: "app",
             AppHeader {}
+            SettingsWarning { warning: settings_warning }
             match (app.view)() {
                 AppView::Download => rsx! {
                     main { class: "layout",
@@ -56,6 +64,26 @@ pub fn App() -> Element {
                 },
                 AppView::Sync => rsx! { SyncView {} },
                 AppView::Help => rsx! { HelpView {} },
+            }
+        }
+    }
+}
+
+/// Tells the user that saved settings could not be read; shown until dismissed.
+#[component]
+fn SettingsWarning(warning: Signal<Option<String>>) -> Element {
+    let Some(message) = warning() else {
+        return rsx! {};
+    };
+
+    rsx! {
+        div { class: "app-warning", role: "alert",
+            span { class: "app-warning-text", "{message}" }
+            button {
+                class: "icon-button",
+                title: "Dismiss",
+                onclick: move |_| warning.set(None),
+                "✕"
             }
         }
     }

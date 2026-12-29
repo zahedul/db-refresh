@@ -86,6 +86,8 @@ pub const RESTORE_SCRIPT: &str = include_str!("../scripts/restore-postgres.sh");
 /// the real order of messages and only one pipe has to be read.
 pub const MERGE_STDERR_INTO_STDOUT: &str = "exec 2>&1\n";
 pub const RESTORE_SCRIPT_NAME: &str = "restore-postgres";
+/// Environment variable `scripts/restore-postgres.sh` reads the job count from.
+pub const RESTORE_JOBS_VARIABLE: &str = "RESTORE_JOBS";
 pub const RESTORE_PARALLEL_JOBS: &str = "4";
 pub const DATABASE_CONNECT_TIMEOUT_SECONDS: &str = "10";
 /// Where Homebrew puts the PostgreSQL client tools (libpq first, as the script expects).

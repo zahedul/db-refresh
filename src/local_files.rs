@@ -6,7 +6,7 @@ use std::process::Command;
 use std::time::UNIX_EPOCH;
 use std::{env, fs, io};
 
-use crate::constants::DUMP_EXTENSION;
+use crate::dump_name::has_dump_extension;
 use dioxus::logger::tracing;
 
 /// A dump file on this Mac that can be restored.
@@ -53,12 +53,8 @@ pub fn list_local_dumps(dir: &Path) -> Vec<LocalDump> {
 
     let mut dumps: Vec<LocalDump> = entries
         .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == DUMP_EXTENSION)
-        })
-        .filter_map(|path| LocalDump::from_path(&path))
+        .filter_map(|entry| LocalDump::from_path(&entry.path()))
+        .filter(|dump| has_dump_extension(&dump.file_name))
         .collect();
     dumps.sort_by_key(|dump| Reverse(dump.modified_epoch_secs));
     dumps

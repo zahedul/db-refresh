@@ -11,7 +11,8 @@ use tokio::process::Command;
 use crate::constants::{
     CONNECTING_MARKER, DATABASE_CONNECT_TIMEOUT_SECONDS, DROPPING_SCHEMAS_MARKER,
     IGNORED_ERRORS_MARKER, MERGE_STDERR_INTO_STDOUT, POSTGRES_TOOL_DIRS, RECREATING_MARKER,
-    RESTORE_PARALLEL_JOBS, RESTORE_SCRIPT, RESTORE_SCRIPT_NAME, RESTORING_MARKER,
+    RESTORE_JOBS_VARIABLE, RESTORE_PARALLEL_JOBS, RESTORE_SCRIPT, RESTORE_SCRIPT_NAME,
+    RESTORING_MARKER,
 };
 use crate::database::target::DatabaseTarget;
 use crate::error::AppError;
@@ -109,7 +110,7 @@ pub async fn run_restore(
         .arg(RESTORE_SCRIPT_NAME)
         .arg(&request.dump_path)
         .arg(&request.target.database)
-        .env("RESTORE_PARALLEL_JOBS", RESTORE_PARALLEL_JOBS)
+        .env(RESTORE_JOBS_VARIABLE, RESTORE_PARALLEL_JOBS)
         .env("RESTORE_MODE", request.target.restore_mode.script_value())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -233,6 +234,11 @@ mod tests {
     fn embedded_script_takes_dump_and_database_arguments() {
         assert!(RESTORE_SCRIPT.contains("DUMP_FILE=\"$1\""));
         assert!(RESTORE_SCRIPT.contains("DATABASE=\"$2\""));
+    }
+
+    #[test]
+    fn script_reads_the_parallel_jobs_variable_the_app_sets() {
+        assert!(RESTORE_SCRIPT.contains(&format!("JOBS=\"${{{RESTORE_JOBS_VARIABLE}:-")));
     }
 
     #[test]

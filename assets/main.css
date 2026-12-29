@@ -645,6 +645,21 @@ button.small {
   50% { opacity: 0.3; }
 }
 
+.app-warning {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  border-left: 3px solid var(--warning);
+}
+
+.app-warning-text {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- Shared bits ---------- */
 
 .panel-header {
