@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -150,6 +151,17 @@ impl DatabaseTarget {
         )
     }
 
+    /// True unless the host is clearly this Mac. A tunnel on `localhost` looks local:
+    /// the app only knows the host that was entered.
+    pub fn is_remote(&self) -> bool {
+        !is_this_mac(&self.host)
+    }
+
+    /// Replacing data on another machine needs the database's name typed out.
+    pub fn is_replacement_confirmed(&self, typed_name: &str) -> bool {
+        !self.is_remote() || typed_name.trim() == self.database
+    }
+
     pub fn trimmed(self) -> Self {
         Self {
             name: self.name.trim().to_string(),
@@ -178,6 +190,18 @@ impl DatabaseTarget {
         }
         Ok(())
     }
+}
+
+fn is_this_mac(host: &str) -> bool {
+    let host = host.trim().to_lowercase();
+    // PostgreSQL treats a host starting with "/" as a Unix socket folder.
+    if host.starts_with('/') || host == DEFAULT_DATABASE_HOST || host.ends_with(".localhost") {
+        return true;
+    }
+    host.trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+        .is_ok_and(|address| address.is_loopback())
 }
 
 /// Replaces the target with the same id, or adds it at the end.
@@ -256,6 +280,55 @@ mod tests {
             production.connection_label(),
             "app_user@localhost:5432/production_db"
         );
+    }
+
+    #[test]
+    fn only_hosts_on_this_mac_are_local() {
+        let is_remote = |host: &str| {
+            DatabaseTarget {
+                host: host.to_string(),
+                ..DatabaseTarget::default()
+            }
+            .is_remote()
+        };
+        for local_host in [
+            "localhost",
+            "LOCALHOST",
+            "db.localhost",
+            "127.0.0.1",
+            "127.1.2.3",
+            "::1",
+            "[::1]",
+            "/tmp",
+        ] {
+            assert!(!is_remote(local_host), "{local_host}");
+        }
+        for remote_host in [
+            "203.0.113.7",
+            "db.example.com",
+            "localhost.example.com",
+            "127.0.0.1.example.com",
+            "0.0.0.0",
+            "192.168.1.5",
+            "localhost,db.example.com",
+        ] {
+            assert!(is_remote(remote_host), "{remote_host}");
+        }
+    }
+
+    #[test]
+    fn replacing_a_remote_database_needs_its_exact_name() {
+        let local = target("production", "prod");
+        assert!(local.is_replacement_confirmed(""));
+
+        let remote = DatabaseTarget {
+            host: "db.example.com".to_string(),
+            ..local
+        };
+        assert!(!remote.is_replacement_confirmed(""));
+        assert!(!remote.is_replacement_confirmed("production"));
+        assert!(!remote.is_replacement_confirmed("PRODUCTION_DB"));
+        assert!(remote.is_replacement_confirmed(" production_db "));
     }
 
     #[test]
