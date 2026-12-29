@@ -102,7 +102,7 @@ pub fn FolderBrowser(profile: String, bucket: String, prefix: Signal<String>) ->
                         on_open_folder: move |folder: String| browse_to(folder),
                     }
                     button { r#type: "button", class: "button accented", onclick: use_browsing_folder,
-                        "Use {display_path(&current_prefix)}"
+                        if current_prefix.is_empty() { "Use the whole bucket" } else { "Use {display_path(&current_prefix)}" }
                     }
                 }
             }

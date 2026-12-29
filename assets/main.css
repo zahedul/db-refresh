@@ -146,8 +146,11 @@ button .mono { -webkit-user-select: none; user-select: none; }
 .button.danger:hover { background: var(--danger-hover); }
 
 .button.outline { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.5); color: var(--on-color); }
-.button.outline:hover { background: rgba(255, 255, 255, 0.28); }
+.button.outline:hover { background: rgba(255, 255, 255, 0.2); }
 .panel .button.main:disabled { opacity: 1; background: rgba(255, 255, 255, 0.18); color: var(--on-color); }
+/* The remote colour is lighter: more white behind white text would drop below 4.5:1. */
+.panel.remote .button.outline, .panel.remote .button.main:disabled { background: rgba(255, 255, 255, 0.08); }
+.panel.remote .button.outline:hover { background: rgba(0, 0, 0, 0.15); }
 
 .button[aria-pressed="true"] { background: var(--tab-selected); border-color: transparent; color: var(--on-color); }
 
@@ -386,6 +389,8 @@ input[type="checkbox"], input[type="radio"] {
 
 .steps { display: flex; flex-wrap: wrap; gap: 6px; }
 .step { display: flex; flex: 1; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 0 5px; min-width: 100px; padding-top: 6px; border-top: 3px solid var(--line); }
+.step-name { font-weight: 600; }
+.step.done .step-name, .step.pending .step-name { font-weight: 400; }
 .step.done { border-color: var(--step-done); }
 .step.active { border-color: var(--link); }
 .step.failed { border-color: var(--failed-text); }
@@ -442,6 +447,7 @@ input[type="checkbox"], input[type="radio"] {
 .modal-body { display: flex; flex: 1; flex-direction: column; gap: 16px; min-height: 0; overflow: auto; padding: 16px 24px; }
 .modal-body > * { flex-shrink: 0; }
 .modal-body > .field { flex: 0 0 auto; }
+.modal-message { max-height: 130px; margin: 0 24px 14px; overflow: auto; white-space: pre-wrap; }
 .modal-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--line); }
 .form-status { flex: 1; color: var(--good-text); overflow-wrap: anywhere; }
 
@@ -508,6 +514,7 @@ input[type="checkbox"], input[type="radio"] {
 .help code { padding: 1px 5px; border-radius: 4px; background: var(--side); font-family: var(--font-mono); font-size: 12px; }
 .help pre { overflow-x: auto; padding: 10px 12px; border-radius: 7px; background: var(--side); }
 .help pre code { padding: 0; background: none; }
+.help hr { margin: 24px 0; border: 0; border-top: 1px solid var(--line); }
 .help table { width: 100%; border-collapse: collapse; }
 .help th, .help td { padding: 7px 10px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
 .help thead th { border-top: 0; background: var(--side); color: var(--text-secondary); font-weight: 400; }

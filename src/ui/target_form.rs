@@ -21,6 +21,15 @@ enum ConnectionCheck {
     Failed(String),
 }
 
+impl ConnectionCheck {
+    fn into_failure(self) -> Option<String> {
+        match self {
+            Self::Failed(message) => Some(message),
+            _ => None,
+        }
+    }
+}
+
 /// The editable fields of the form; `Copy` because every field is a `Signal`.
 #[derive(Clone, Copy, PartialEq)]
 struct TargetFields {
@@ -166,6 +175,7 @@ pub fn TargetFormDialog(draft: DatabaseTarget, is_new: bool) -> Element {
             title,
             is_remote,
             is_wide: true,
+            error: form_error().or(check().into_failure()),
             should_focus_on_mount: !is_new,
             on_close: move |_| app.close_dialog(),
             on_submit: save,
@@ -219,12 +229,6 @@ pub fn TargetFormDialog(draft: DatabaseTarget, is_new: bool) -> Element {
                     span { "{describe_name(&(fields.name)())}" }
                 }
                 NameFields { fields }
-            }
-            if let ConnectionCheck::Failed(message) = check() {
-                p { class: "message failed error-detail", role: "alert", "{message}" }
-            }
-            if let Some(message) = form_error() {
-                p { class: "message failed", role: "alert", "{message}" }
             }
         }
     }

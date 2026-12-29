@@ -81,7 +81,7 @@ pub fn RestoreActivity() -> Element {
                         if step.state == StepState::Done {
                             Icon { kind: IconKind::Check }
                         }
-                        span { "{step.phase.label()}" }
+                        span { class: "step-name", "{step.phase.label()}" }
                         span { class: if step.state == StepState::Done { "visually-hidden" }, "{step.state.label()}" }
                     }
                 }

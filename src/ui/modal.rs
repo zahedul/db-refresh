@@ -16,6 +16,9 @@ pub fn Modal(
     on_submit: EventHandler<()>,
     /// Fires when any field changes.
     on_edit: Option<EventHandler<()>>,
+    /// Why something failed. Stays visible however far the content is scrolled.
+    #[props(default)]
+    error: Option<String>,
     footer: Element,
     children: Element,
 ) -> Element {
@@ -53,6 +56,9 @@ pub fn Modal(
                 },
                 h2 { id: "modal-title", class: "modal-title", class: if is_remote { "remote" }, "{title}" }
                 div { class: "modal-body", {children} }
+                if let Some(error) = error {
+                    p { class: "message failed modal-message", role: "alert", "{error}" }
+                }
                 div { class: "modal-footer", {footer} }
             }
         }

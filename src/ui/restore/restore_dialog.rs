@@ -103,6 +103,7 @@ pub fn RestoreDialog(dump: DumpChoice, target: DatabaseTarget, can_choose_target
         Modal {
             title: format!("Replace the data in {}?", shown_target.database),
             is_remote,
+            error: error().or(blocker.clone()),
             should_focus_on_mount: !is_remote || plan.is_none(),
             on_close: move |_| app.close_dialog(),
             on_submit: confirm,
@@ -165,9 +166,6 @@ pub fn RestoreDialog(dump: DumpChoice, target: DatabaseTarget, can_choose_target
                         }
                     }
                 }
-            }
-            if let Some(message) = error().or(blocker.clone()) {
-                p { class: "message failed", role: "alert", "{message}" }
             }
         }
     }
