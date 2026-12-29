@@ -6,15 +6,17 @@ use dioxus::prelude::*;
 pub fn PlainTextInput(
     value: Signal<String>,
     placeholder: String,
-    /// Fires when the value is committed (Enter or leaving the field).
-    on_commit: Option<EventHandler<String>>,
+    /// Fires on every edit, after `value` is updated.
+    on_edit: Option<EventHandler<()>>,
     /// Fires when Enter is pressed in the field.
     on_enter: Option<EventHandler<()>>,
     #[props(default)] should_focus_on_mount: bool,
+    #[props(default)] is_monospace: bool,
 ) -> Element {
     rsx! {
         input {
             r#type: "text",
+            class: if is_monospace { "mono" },
             onkeydown: move |event| {
                 if let (Key::Enter, Some(handler)) = (event.key(), on_enter) {
                     handler.call(());
@@ -32,10 +34,10 @@ pub fn PlainTextInput(
             autocomplete: "off",
             "autocapitalize": "off",
             "autocorrect": "off",
-            oninput: move |event| value.set(event.value()),
-            onchange: move |event| {
-                if let Some(handler) = on_commit {
-                    handler.call(event.value());
+            oninput: move |event| {
+                value.set(event.value());
+                if let Some(handler) = on_edit {
+                    handler.call(());
                 }
             },
         }

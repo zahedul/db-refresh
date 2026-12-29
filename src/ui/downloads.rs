@@ -1,25 +1,27 @@
-//! Starting, cancelling and dismissing downloads. Jobs are identified by their S3 key.
+//! Starting, cancelling and dismissing downloads.
 
+use std::path::Path;
 use std::time::Instant;
 
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
 use crate::aws::download::{DownloadProgress, DownloadRequest, download_dump_file};
-use crate::settings::Settings;
-use crate::ui::state::{DownloadJob, DownloadStatus};
+use crate::local_copies::remember_local_name;
+use crate::ui::app_context::AppContext;
+use crate::ui::state::{DownloadJob, DownloadStatus, is_same_file};
 
 pub type DownloadJobs = Signal<Vec<DownloadJob>>;
 
-/// Downloads `request.key` to `request.destination`; `file_name` is the local name
-/// (which may differ from the S3 name) and is remembered once the download completes.
-pub fn start_download(
-    mut downloads: DownloadJobs,
-    settings: Signal<Settings>,
-    request: DownloadRequest,
-    file_name: String,
-) {
-    let key = request.key.clone();
+/// Downloads `request.key` to `request.destination`; `file_name` is the local name (which
+/// may differ from the S3 name) and is remembered once the download completes.
+/// Returns false, changing nothing, while that file is being written or restored from.
+pub fn start_download(app: AppContext, request: DownloadRequest, file_name: String) -> bool {
+    let destination = request.destination.clone();
+    if app.is_file_in_use(&destination) {
+        return false;
+    }
+    let mut downloads = app.downloads;
     let job = DownloadJob {
         request: request.clone(),
         file_name: file_name.clone(),
@@ -31,16 +33,16 @@ pub fn start_download(
     };
     {
         let mut jobs = downloads.write();
-        jobs.retain(|existing| existing.request.key != key);
+        jobs.retain(|existing| !is_same_file(&existing.request.destination, &destination));
         jobs.insert(0, job);
     }
 
-    // `spawn_forever` ties the download to the app, not to the component that
-    // started it, so a new search (which rebuilds the results table) won't kill it.
-    let task_key = key.clone();
+    // `spawn_forever` ties the download to the app, not to the component that started it,
+    // so leaving the page won't stop it.
+    let task_destination = destination.clone();
     let task = spawn_forever(async move {
         let outcome = download_dump_file(&request, |progress| {
-            update_job(downloads, &task_key, |job| {
+            update_job(downloads, &task_destination, |job| {
                 if let DownloadStatus::Running {
                     progress: current, ..
                 } = &mut job.status
@@ -53,40 +55,31 @@ pub fn start_download(
 
         let final_status = match outcome {
             Ok(()) => {
-                remember_local_name(settings, &task_key, file_name);
+                let mut settings = app.settings;
+                settings.with_mut(|settings| {
+                    remember_local_name(settings, &request.bucket, &request.key, file_name);
+                });
                 DownloadStatus::Completed
             }
             Err(error) => DownloadStatus::Failed(error),
         };
-        update_job(downloads, &task_key, |job| {
+        update_job(downloads, &task_destination, |job| {
             job.status = final_status;
             job.task = None;
         });
     });
 
-    update_job(downloads, &key, |job| job.task = Some(task));
-}
-
-pub fn retry_download(downloads: DownloadJobs, settings: Signal<Settings>, job: &DownloadJob) {
-    start_download(
-        downloads,
-        settings,
-        job.request.clone(),
-        job.file_name.clone(),
-    );
-}
-
-pub fn remember_local_name(mut settings: Signal<Settings>, s3_key: &str, file_name: String) {
-    settings.with_mut(|settings| {
-        settings
-            .downloaded_files
-            .insert(s3_key.to_string(), file_name)
-    });
+    update_job(downloads, &destination, |job| job.task = Some(task));
+    true
 }
 
 /// Stopping the task drops the download future, which deletes the `.part` file.
-pub fn cancel_download(downloads: DownloadJobs, key: &str) {
-    update_job(downloads, key, |job| {
+pub fn cancel_download(downloads: DownloadJobs, destination: &Path) {
+    update_job(downloads, destination, |job| {
+        // It may have finished between drawing the button and the click.
+        if !job.is_running() {
+            return;
+        }
         if let Some(task) = job.task.take() {
             task.cancel();
         }
@@ -94,15 +87,22 @@ pub fn cancel_download(downloads: DownloadJobs, key: &str) {
     });
 }
 
-pub fn dismiss_download(mut downloads: DownloadJobs, key: &str) {
+pub fn dismiss_download(mut downloads: DownloadJobs, destination: &Path) {
     downloads
         .write()
-        .retain(|job| job.request.key != key || job.is_running());
+        .retain(|job| job.request.destination != destination || job.is_running());
 }
 
-fn update_job(mut downloads: DownloadJobs, key: &str, change: impl FnOnce(&mut DownloadJob)) {
+fn update_job(
+    mut downloads: DownloadJobs,
+    destination: &Path,
+    change: impl FnOnce(&mut DownloadJob),
+) {
     let mut jobs = downloads.write();
-    if let Some(job) = jobs.iter_mut().find(|job| job.request.key == key) {
+    if let Some(job) = jobs
+        .iter_mut()
+        .find(|job| job.request.destination == destination)
+    {
         change(job);
     }
 }

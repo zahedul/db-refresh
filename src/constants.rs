@@ -10,7 +10,7 @@ use objc2_local_authentication::LAError;
 
 // ===== App window =====
 
-pub const APP_TITLE: &str = "DB Refresh";
+pub const APP_TITLE: &str = "Decant";
 pub const WINDOW_SIZE: LogicalSize<f64> = LogicalSize::new(1200.0, 800.0);
 pub const MIN_WINDOW_SIZE: LogicalSize<f64> = LogicalSize::new(960.0, 640.0);
 pub const MAIN_CSS: Asset = asset!("/assets/main.css");
@@ -20,11 +20,14 @@ pub const USER_GUIDE_MARKDOWN: &str = include_str!("../docs/USER_GUIDE.md");
 // ===== Settings =====
 
 /// Folder under `~/Library/Application Support`.
-pub const APP_FOLDER_NAME: &str = "db-refresh";
+pub const APP_FOLDER_NAME: &str = "decant";
+/// The folder used while the app was called DB Refresh; still read on the first launch.
+pub const LEGACY_APP_FOLDER_NAME: &str = "db-refresh";
 pub const SETTINGS_FILE_NAME: &str = "settings.json";
 
 // ===== Keychain =====
 
+/// Keeps the app's former name: renaming it would lose every saved password.
 pub const KEYCHAIN_SERVICE: &str = "dev.dbrefresh.app";
 /// One Keychain item holds every database password (see `database::credentials`).
 pub const KEYCHAIN_VAULT_ACCOUNT: &str = "database-passwords";
@@ -50,6 +53,8 @@ pub const MAX_SCANNED_OBJECTS: usize = 50_000;
 /// Folder listing also pages through the files at that level; capped so a folder
 /// holding thousands of dumps does not make the folder picker slow.
 pub const MAX_FOLDER_LIST_PAGES: usize = 10;
+/// Under the home folder; `aws sso login` keeps its tokens here.
+pub const SSO_CACHE_FOLDER: &str = ".aws/sso/cache";
 pub const HTTP_FORBIDDEN: u16 = 403;
 pub const HTTP_PRECONDITION_FAILED: u16 = 412;
 
@@ -97,6 +102,10 @@ pub const POSTGRES_TOOL_DIRS: [&str; 3] = [
     "/usr/local/bin",
 ];
 
+pub const PG_RESTORE_TOOL: &str = "pg_restore";
+pub const PSQL_TOOL: &str = "psql";
+pub const INSTALL_TOOLS_COMMAND: &str = "brew install libpq";
+
 // Marker lines printed by `scripts/restore-postgres.sh`; keep in sync with the script.
 pub const CONNECTING_MARKER: &str = "Testing connection";
 pub const DROPPING_SCHEMAS_MARKER: &str = "Dropping schemas";
@@ -116,11 +125,16 @@ pub const LOG_TOOL_PREFIXES: [&str; 2] = ["pg_restore: ", "psql: "];
 // ===== Lists and UI =====
 
 pub const DUMP_FILES_PER_PAGE: usize = 10;
-pub const TAG_COLOR_COUNT: u32 = 5;
 pub const ICON_SIZE: &str = "16";
-pub const ICON_VIEW_BOX: &str = "0 0 20 20";
+pub const ICON_VIEW_BOX: &str = "0 0 16 16";
+/// Grey bars shown while a list loads: widths of the date and file name, in percent.
+pub const LOADING_ROW_WIDTHS: [(u32, u32); 5] = [(72, 54), (68, 54), (70, 54), (66, 54), (71, 54)];
 
 // ===== Formatting =====
+
+pub const MONTH_NAMES: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 pub const SIZE_UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
 /// Decimal units (1 KB = 1000 B) to match what macOS Finder shows.
@@ -128,5 +142,5 @@ pub const SIZE_STEP: f64 = 1000.0;
 pub const SECONDS_PER_MINUTE: i64 = 60;
 pub const SECONDS_PER_HOUR: i64 = 60 * SECONDS_PER_MINUTE;
 pub const SECONDS_PER_DAY: i64 = 24 * SECONDS_PER_HOUR;
-/// Older than this, ages are shown as a date instead of "12d ago".
-pub const RELATIVE_AGE_MAX_DAYS: i64 = 30;
+pub const DAYS_PER_MONTH: i64 = 30;
+pub const DAYS_PER_YEAR: i64 = 365;

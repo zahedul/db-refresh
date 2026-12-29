@@ -4,17 +4,17 @@
 //! against a throwaway server:
 //!
 //! ```text
-//! docker run -d --name db-refresh-test -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres
-//! DB_REFRESH_TEST_PGPORT=55432 DB_REFRESH_TEST_PGPASSWORD=test \
-//! DB_REFRESH_TEST_DUMP=/path/to/any.dump cargo test --test restore -- --ignored
+//! docker run -d --name decant-test -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres
+//! DECANT_TEST_PGPORT=55432 DECANT_TEST_PGPASSWORD=test \
+//! DECANT_TEST_DUMP=/path/to/any.dump cargo test --test restore -- --ignored
 //! ```
 
 use std::path::PathBuf;
 
-use db_refresh::database::restore::{
+use decant::database::restore::{
     RestoreExit, RestorePhase, RestoreRequest, detect_started_phase, run_restore,
 };
-use db_refresh::database::target::{DatabaseTarget, RestoreMode};
+use decant::database::target::{DatabaseTarget, RestoreMode};
 
 /// Everything a restore printed, and the phases its marker lines started.
 struct RestoreRun {
@@ -58,18 +58,18 @@ fn required_env(name: &str) -> String {
 
 fn test_server_request(restore_mode: RestoreMode, database: &str) -> RestoreRequest {
     RestoreRequest {
-        dump_path: PathBuf::from(required_env("DB_REFRESH_TEST_DUMP")),
+        dump_path: PathBuf::from(required_env("DECANT_TEST_DUMP")),
         target: DatabaseTarget {
             host: "127.0.0.1".to_string(),
-            port: required_env("DB_REFRESH_TEST_PGPORT")
+            port: required_env("DECANT_TEST_PGPORT")
                 .parse()
-                .expect("DB_REFRESH_TEST_PGPORT should be a port number"),
+                .expect("DECANT_TEST_PGPORT should be a port number"),
             user: "postgres".to_string(),
             database: database.to_string(),
             restore_mode,
             ..DatabaseTarget::default()
         },
-        password: Some(required_env("DB_REFRESH_TEST_PGPASSWORD")),
+        password: Some(required_env("DECANT_TEST_PGPASSWORD")),
     }
 }
 
@@ -100,7 +100,7 @@ async fn missing_dump_fails_with_the_script_message() {
 async fn drop_schemas_mode_replaces_the_dumps_schemas() {
     let run = run_restore_collecting_output(test_server_request(
         RestoreMode::DropSchemas,
-        "db_refresh_drop_schemas",
+        "decant_drop_schemas",
     ))
     .await;
 
@@ -119,7 +119,7 @@ async fn drop_schemas_mode_replaces_the_dumps_schemas() {
 async fn recreate_mode_restores_into_an_empty_database() {
     let run = run_restore_collecting_output(test_server_request(
         RestoreMode::RecreateDatabase,
-        "db_refresh_recreate",
+        "decant_recreate",
     ))
     .await;
 

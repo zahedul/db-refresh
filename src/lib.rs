@@ -1,4 +1,4 @@
-//! DB Refresh: find PostgreSQL dumps in S3, download them, and restore them into
+//! Decant: find PostgreSQL dumps in S3, download them, and restore them into
 //! local databases. `main.rs` only calls [`run`]; everything else lives here so the
 //! integration tests in `tests/` can use it.
 
@@ -9,6 +9,7 @@ pub mod database;
 pub mod dump_name;
 pub mod error;
 pub mod format;
+pub mod local_copies;
 pub mod local_files;
 pub mod settings;
 pub mod ui;

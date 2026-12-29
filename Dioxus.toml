@@ -1,10 +1,10 @@
 [application]
-name = "DB Refresh"
+name = "Decant"
 default_platform = "desktop"
 
 [bundle]
 identifier = "dev.dbrefresh.app"
-publisher = "DB Refresh"
+publisher = "Decant"
 icon = ["icons/AppIcon.icns"]
 category = "DeveloperTool"
 short_description = "Download PostgreSQL dumps from S3 and restore them into local databases."
@@ -12,4 +12,4 @@ copyright = "© 2026"
 
 [bundle.macos]
 minimum_system_version = "13.0"
-bundle_name = "DB Refresh"
+bundle_name = "Decant"

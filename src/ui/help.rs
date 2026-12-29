@@ -3,14 +3,12 @@ use dioxus::prelude::*;
 use pulldown_cmark::{Options, Parser, html};
 
 #[component]
-pub fn HelpView() -> Element {
+pub fn HelpPage() -> Element {
     let guide_html = use_hook(|| render_markdown(USER_GUIDE_MARKDOWN));
 
     rsx! {
-        main { class: "help-layout",
-            // Safe: the HTML comes only from our own guide file, never from user input.
-            article { class: "panel help-article", dangerous_inner_html: "{guide_html}" }
-        }
+        // Safe: the HTML comes only from our own guide file, never from user input.
+        article { class: "help", dangerous_inner_html: "{guide_html}" }
     }
 }
 
@@ -28,7 +26,7 @@ mod tests {
     #[test]
     fn guide_renders_headings_and_tables() {
         let rendered = render_markdown(USER_GUIDE_MARKDOWN);
-        assert!(rendered.contains("<h1>DB Refresh - User Guide</h1>"));
+        assert!(rendered.contains("<h1>Decant - User Guide</h1>"));
         assert!(rendered.contains("<h2>4. Refresh a database in one click</h2>"));
         assert!(rendered.contains("<table>"));
     }

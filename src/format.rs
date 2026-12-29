@@ -1,8 +1,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::constants::{
-    RELATIVE_AGE_MAX_DAYS, SECONDS_PER_DAY, SECONDS_PER_HOUR, SECONDS_PER_MINUTE, SIZE_STEP,
-    SIZE_UNITS,
+    DAYS_PER_MONTH, DAYS_PER_YEAR, MONTH_NAMES, SECONDS_PER_DAY, SECONDS_PER_HOUR,
+    SECONDS_PER_MINUTE, SIZE_STEP, SIZE_UNITS,
 };
 use aws_sdk_s3::primitives::{DateTime, DateTimeFormat};
 
@@ -56,7 +56,7 @@ pub fn format_duration(duration: Duration) -> String {
     format!("{seconds}s")
 }
 
-/// `"just now"`, `"5m ago"`, `"6h ago"`, `"2d ago"`; older than a month shows the date.
+/// `"just now"`, `"5m ago"`, `"6h ago"`, `"2d ago"`, `"3mo ago"`, `"1y ago"`
 pub fn format_relative_age(epoch_secs: i64, now_epoch_secs: i64) -> String {
     let age_secs = (now_epoch_secs - epoch_secs).max(0);
 
@@ -69,13 +69,14 @@ pub fn format_relative_age(epoch_secs: i64, now_epoch_secs: i64) -> String {
     if age_secs < SECONDS_PER_DAY {
         return format!("{}h ago", age_secs / SECONDS_PER_HOUR);
     }
-    if age_secs < RELATIVE_AGE_MAX_DAYS * SECONDS_PER_DAY {
-        return format!("{}d ago", age_secs / SECONDS_PER_DAY);
+    let age_days = age_secs / SECONDS_PER_DAY;
+    if age_days < DAYS_PER_MONTH {
+        return format!("{age_days}d ago");
     }
-    format_utc_timestamp(epoch_secs)
-        .get(..10)
-        .unwrap_or_default()
-        .to_string()
+    if age_days < DAYS_PER_YEAR {
+        return format!("{}mo ago", age_days / DAYS_PER_MONTH);
+    }
+    format!("{}y ago", age_days / DAYS_PER_YEAR)
 }
 
 pub fn read_current_epoch_secs() -> i64 {
@@ -93,6 +94,31 @@ pub fn format_utc_timestamp(epoch_secs: i64) -> String {
     // ISO form is `2025-11-20T04:03:16Z`; keep date + hours:minutes.
     let date_and_minutes = iso_timestamp.get(..16).unwrap_or(&iso_timestamp);
     format!("{} UTC", date_and_minutes.replacen('T', " ", 1))
+}
+
+/// `"20 Nov, 04:03"` (UTC), with the year when it is not the current one.
+pub fn format_backup_time(epoch_secs: i64, now_epoch_secs: i64) -> String {
+    let timestamp = format_utc_timestamp(epoch_secs);
+    let current_year = format_utc_timestamp(now_epoch_secs)
+        .get(..4)
+        .map(str::to_string);
+    let month_name = timestamp
+        .get(5..7)
+        .and_then(|month| month.parse::<usize>().ok())
+        .and_then(|month| MONTH_NAMES.get(month.checked_sub(1)?));
+    let (Some(year), Some(month), Some(day), Some(time)) = (
+        timestamp.get(..4),
+        month_name,
+        timestamp.get(8..10),
+        timestamp.get(11..16),
+    ) else {
+        return timestamp;
+    };
+    let day = day.trim_start_matches('0');
+    if current_year.as_deref() == Some(year) {
+        return format!("{day} {month}, {time}");
+    }
+    format!("{day} {month} {year}, {time}")
 }
 
 #[cfg(test)]
@@ -122,7 +148,8 @@ mod tests {
         assert_eq!(format_relative_age(now - 5 * 60, now), "5m ago");
         assert_eq!(format_relative_age(now - 6 * 3600, now), "6h ago");
         assert_eq!(format_relative_age(now - 2 * 86_400, now), "2d ago");
-        assert_eq!(format_relative_age(0, now), "1970-01-01");
+        assert_eq!(format_relative_age(now - 95 * 86_400, now), "3mo ago");
+        assert_eq!(format_relative_age(now - 400 * 86_400, now), "1y ago");
         // A clock slightly behind S3 must not show a negative age.
         assert_eq!(format_relative_age(now + 30, now), "just now");
     }
@@ -145,5 +172,16 @@ mod tests {
     fn format_utc_timestamp_shows_date_and_minutes() {
         assert_eq!(format_utc_timestamp(0), "1970-01-01 00:00 UTC");
         assert_eq!(format_utc_timestamp(1_763_611_396), "2025-11-20 04:03 UTC");
+    }
+
+    #[test]
+    fn backup_time_names_the_month_and_other_years() {
+        let backed_up = 1_763_611_396;
+        assert_eq!(format_backup_time(backed_up, backed_up), "20 Nov, 04:03");
+        assert_eq!(
+            format_backup_time(backed_up, backed_up + 365 * 86_400),
+            "20 Nov 2025, 04:03"
+        );
+        assert_eq!(format_backup_time(0, backed_up), "1 Jan 1970, 00:00");
     }
 }

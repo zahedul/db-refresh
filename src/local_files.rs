@@ -53,8 +53,8 @@ pub fn list_local_dumps(dir: &Path) -> Vec<LocalDump> {
 
     let mut dumps: Vec<LocalDump> = entries
         .filter_map(Result::ok)
+        .filter(|entry| has_dump_extension(&entry.file_name().to_string_lossy()))
         .filter_map(|entry| LocalDump::from_path(&entry.path()))
-        .filter(|dump| has_dump_extension(&dump.file_name))
         .collect();
     dumps.sort_by_key(|dump| Reverse(dump.modified_epoch_secs));
     dumps
@@ -101,7 +101,7 @@ mod tests {
 
     #[test]
     fn complete_local_copy_requires_matching_size() {
-        let path = env::temp_dir().join("db-refresh-size-check.dump");
+        let path = env::temp_dir().join("decant-size-check.dump");
         fs::write(&path, b"12345").expect("temp file should be writable");
 
         assert!(has_complete_local_copy(&path, 5));
@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn list_local_dumps_skips_partial_and_other_files() {
-        let dir = env::temp_dir().join("db-refresh-list-test");
+        let dir = env::temp_dir().join("decant-list-test");
         fs::create_dir_all(&dir).unwrap();
         for name in ["prod_1.dump", "stg_1.dump", "prod_2.dump.part", "notes.txt"] {
             fs::write(dir.join(name), b"x").unwrap();

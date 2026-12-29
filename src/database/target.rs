@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -25,8 +26,34 @@ pub struct DatabaseTarget {
     pub should_require_touch_id: bool,
     /// What happens to existing data before the dump is restored.
     pub restore_mode: RestoreMode,
-    /// Where "Refresh latest" looks for this database's newest dump.
+    /// Where this database's backups are listed from.
     pub dump_source: DumpSource,
+    /// Given once and kept, so a database is always recognised by the same colour.
+    pub color: Option<TargetColor>,
+}
+
+/// Tells local databases apart. Remote ones all share a reserved colour instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TargetColor {
+    Purple,
+    Teal,
+    Yellow,
+    Blue,
+}
+
+impl TargetColor {
+    /// The order in which new databases get their colour.
+    pub const ALL: [Self; 4] = [Self::Purple, Self::Teal, Self::Yellow, Self::Blue];
+
+    fn css_class(self) -> &'static str {
+        match self {
+            Self::Purple => "color-purple",
+            Self::Teal => "color-teal",
+            Self::Yellow => "color-yellow",
+            Self::Blue => "color-blue",
+        }
+    }
 }
 
 /// How a restore treats the data already in the database.
@@ -68,34 +95,48 @@ impl RestoreMode {
         }
     }
 
-    /// Two-word form for small badges.
-    pub fn short_label(self) -> &'static str {
+    /// One line for the database page.
+    pub fn summary(self) -> &'static str {
         match self {
-            Self::ReplaceObjects => "Replace objects",
-            Self::DropSchemas => "Drop schemas",
-            Self::RecreateDatabase => "Recreate DB",
+            Self::ReplaceObjects => "A restore replaces only what is in the dump.",
+            Self::DropSchemas => "A restore drops the dump's schemas first.",
+            Self::RecreateDatabase => "A restore recreates the whole database first.",
+        }
+    }
+
+    /// What a restore destroys, shown before every restore.
+    pub fn describe_data_loss(self, database: &str) -> String {
+        match self {
+            Self::DropSchemas => format!(
+                "Every schema in the dump is dropped from {database} first, including tables that \
+                 exist only there. In the public schema, tables that aren't in the dump may \
+                 stay. This can't be undone."
+            ),
+            Self::RecreateDatabase => format!(
+                "The whole {database} database is dropped and created again, including data that \
+                 isn't in the dump. This can't be undone."
+            ),
+            Self::ReplaceObjects => format!(
+                "Everything in {database} that is also in the dump is replaced. This can't be undone."
+            ),
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
-            Self::DropSchemas => {
-                "Recommended. Drops every schema in the dump (auth, core, …) with CASCADE, then restores. \
-                 Exact copy of those schemas; other schemas are kept. The user must own the schemas."
-            }
+            Self::DropSchemas => "Gives an exact copy of those schemas. Right for most databases.",
             Self::RecreateDatabase => {
-                "Deletes and recreates the whole database. Exact copy of the dump. \
-                 The user must own the database and may create databases."
+                "Drops the whole database first. Your user needs permission to create databases."
             }
             Self::ReplaceObjects => {
-                "pg_restore --clean only. Leftover local objects can cause errors and mixed old and new data."
+                "Keeps anything not in the dump. Can leave a mix of old and new data."
             }
         }
     }
 }
 
-/// An S3 location holding a database's dumps, for one-click "Refresh latest".
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// An S3 location holding a database's dumps.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DumpSource {
     pub profile: String,
@@ -130,6 +171,7 @@ impl Default for DatabaseTarget {
             should_require_touch_id: true,
             restore_mode: RestoreMode::default(),
             dump_source: DumpSource::default(),
+            color: None,
         }
     }
 }
@@ -148,6 +190,24 @@ impl DatabaseTarget {
             "{}@{}:{}/{}",
             self.user, self.host, self.port, self.database
         )
+    }
+
+    /// True unless the host is clearly this Mac. A tunnel on `localhost` looks local:
+    /// the app only knows the host that was entered.
+    pub fn is_remote(&self) -> bool {
+        !is_this_mac(&self.host)
+    }
+
+    pub fn color_class(&self) -> &'static str {
+        if self.is_remote() {
+            return "color-remote";
+        }
+        self.color.map_or("color-none", TargetColor::css_class)
+    }
+
+    /// Replacing data on another machine needs the database's name typed out.
+    pub fn is_replacement_confirmed(&self, typed_name: &str) -> bool {
+        !self.is_remote() || typed_name.trim() == self.database
     }
 
     pub fn trimmed(self) -> Self {
@@ -180,6 +240,18 @@ impl DatabaseTarget {
     }
 }
 
+fn is_this_mac(host: &str) -> bool {
+    let host = host.trim().to_lowercase();
+    // PostgreSQL treats a host starting with "/" as a Unix socket folder.
+    if host.starts_with('/') || host == DEFAULT_DATABASE_HOST || host.ends_with(".localhost") {
+        return true;
+    }
+    host.trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+        .is_ok_and(|address| address.is_loopback())
+}
+
 /// Replaces the target with the same id, or adds it at the end.
 pub fn upsert_target(targets: &mut Vec<DatabaseTarget>, target: DatabaseTarget) {
     match targets.iter_mut().find(|existing| existing.id == target.id) {
@@ -188,15 +260,36 @@ pub fn upsert_target(targets: &mut Vec<DatabaseTarget>, target: DatabaseTarget) 
     }
 }
 
-/// The target whose `extract_dump_group` matches the dump's file-name prefix, if any.
+/// Gives every local database without a colour the least used one, in `TargetColor` order.
+pub fn assign_missing_colors(targets: &mut [DatabaseTarget]) {
+    for index in 0..targets.len() {
+        if targets[index].is_remote() || targets[index].color.is_some() {
+            continue;
+        }
+        let count_uses = |color: &TargetColor| {
+            targets
+                .iter()
+                .filter(|target| !target.is_remote() && target.color == Some(*color))
+                .count()
+        };
+        // `min_by_key` returns the first of several equally used colours.
+        targets[index].color = TargetColor::ALL.into_iter().min_by_key(count_uses);
+    }
+}
+
+/// The target whose dump prefix matches the dump's file name, if any. A local one wins, so
+/// a remote database is never the default while there is a local copy.
 pub fn suggest_target<'a>(
     targets: &'a [DatabaseTarget],
     dump_file_name: &str,
 ) -> Option<&'a DatabaseTarget> {
     let group = extract_dump_group(dump_file_name)?;
-    targets.iter().find(|target| {
-        !target.dump_group.is_empty() && target.dump_group.eq_ignore_ascii_case(group)
-    })
+    targets
+        .iter()
+        .filter(|target| {
+            !target.dump_group.is_empty() && target.dump_group.eq_ignore_ascii_case(group)
+        })
+        .min_by_key(|target| target.is_remote())
 }
 
 fn generate_target_id() -> String {
@@ -259,6 +352,55 @@ mod tests {
     }
 
     #[test]
+    fn only_hosts_on_this_mac_are_local() {
+        let is_remote = |host: &str| {
+            DatabaseTarget {
+                host: host.to_string(),
+                ..DatabaseTarget::default()
+            }
+            .is_remote()
+        };
+        for local_host in [
+            "localhost",
+            "LOCALHOST",
+            "db.localhost",
+            "127.0.0.1",
+            "127.1.2.3",
+            "::1",
+            "[::1]",
+            "/tmp",
+        ] {
+            assert!(!is_remote(local_host), "{local_host}");
+        }
+        for remote_host in [
+            "203.0.113.7",
+            "db.example.com",
+            "localhost.example.com",
+            "127.0.0.1.example.com",
+            "0.0.0.0",
+            "192.168.1.5",
+            "localhost,db.example.com",
+        ] {
+            assert!(is_remote(remote_host), "{remote_host}");
+        }
+    }
+
+    #[test]
+    fn replacing_a_remote_database_needs_its_exact_name() {
+        let local = target("production", "prod");
+        assert!(local.is_replacement_confirmed(""));
+
+        let remote = DatabaseTarget {
+            host: "db.example.com".to_string(),
+            ..local
+        };
+        assert!(!remote.is_replacement_confirmed(""));
+        assert!(!remote.is_replacement_confirmed("production"));
+        assert!(!remote.is_replacement_confirmed("PRODUCTION_DB"));
+        assert!(remote.is_replacement_confirmed(" production_db "));
+    }
+
+    #[test]
     fn upsert_replaces_same_id_and_appends_new() {
         let mut targets = vec![target("production", "prod")];
 
@@ -297,5 +439,88 @@ mod tests {
     #[test]
     fn new_drafts_get_distinct_ids() {
         assert_ne!(DatabaseTarget::new_draft().id, "");
+    }
+
+    fn remote_target(id: &str, dump_group: &str) -> DatabaseTarget {
+        DatabaseTarget {
+            host: "db.example.com".to_string(),
+            ..target(id, dump_group)
+        }
+    }
+
+    #[test]
+    fn local_databases_get_the_next_color_and_keep_it() {
+        let mut targets = vec![
+            target("a", ""),
+            remote_target("r", ""),
+            target("b", ""),
+            target("c", ""),
+            target("d", ""),
+            target("e", ""),
+        ];
+        assign_missing_colors(&mut targets);
+        let colors: Vec<_> = targets.iter().map(|target| target.color).collect();
+        assert_eq!(
+            colors,
+            vec![
+                Some(TargetColor::Purple),
+                None,
+                Some(TargetColor::Teal),
+                Some(TargetColor::Yellow),
+                Some(TargetColor::Blue),
+                Some(TargetColor::Purple),
+            ]
+        );
+
+        targets.remove(0);
+        let before = targets.clone();
+        assign_missing_colors(&mut targets);
+        assert_eq!(targets, before);
+    }
+
+    #[test]
+    fn remote_databases_never_show_a_local_color() {
+        let mut remote = remote_target("r", "");
+        remote.color = Some(TargetColor::Teal);
+        assert_eq!(remote.color_class(), "color-remote");
+        assert_eq!(target("a", "").color_class(), "color-none");
+    }
+
+    #[test]
+    fn targets_saved_before_colors_existed_still_load() {
+        let older: DatabaseTarget = serde_json::from_str(r#"{ "id": "x" }"#).unwrap();
+        assert_eq!(older.color, None);
+    }
+
+    #[test]
+    fn a_local_database_is_suggested_before_a_remote_one() {
+        let targets = vec![remote_target("live", "prod"), target("copy", "prod")];
+        let suggested = suggest_target(&targets, "prod_2026.dump").unwrap();
+        assert_eq!(suggested.id, "copy");
+        let suggested = suggest_target(&targets[..1], "prod_2026.dump").unwrap();
+        assert_eq!(suggested.id, "live");
+    }
+
+    #[test]
+    fn data_loss_names_the_database_and_fits_the_mode() {
+        let loss = |mode: RestoreMode| mode.describe_data_loss("app_db");
+        assert!(loss(RestoreMode::DropSchemas).starts_with("Every schema in the dump is dropped"));
+        assert!(loss(RestoreMode::RecreateDatabase).contains("dropped and created again"));
+        assert!(loss(RestoreMode::ReplaceObjects).contains("also in the dump is replaced"));
+        for mode in RestoreMode::ALL {
+            assert!(loss(mode).contains("app_db"));
+        }
+    }
+
+    #[test]
+    fn dropping_schemas_does_not_promise_to_clear_the_public_schema() {
+        // pg_dump leaves the built-in public schema out of a dump's list of schemas.
+        let loss = RestoreMode::DropSchemas.describe_data_loss("app_db");
+        assert!(loss.contains("In the public schema"));
+        assert!(
+            !RestoreMode::RecreateDatabase
+                .describe_data_loss("app_db")
+                .contains("public")
+        );
     }
 }

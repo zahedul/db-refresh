@@ -1,31 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#006ecf"/>
-      <stop offset="1" stop-color="#004c94"/>
-    </linearGradient>
-    <linearGradient id="arrow" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#00d4c6"/>
-      <stop offset="1" stop-color="#0fa69d"/>
-    </linearGradient>
-  </defs>
-  <!-- macOS icon grid: 824px rounded square centred in 1024 -->
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
-  <!-- database cylinder -->
-  <g fill="none" stroke="#ffffff" stroke-width="44" stroke-linecap="round">
-    <ellipse cx="470" cy="330" rx="190" ry="70"/>
-    <path d="M280 330 V 690 C280 729 365 760 470 760 C575 760 660 729 660 690 V 330"/>
-    <path d="M280 450 C280 489 365 520 470 520 C575 520 660 489 660 450"/>
-    <path d="M280 570 C280 609 365 640 470 640 C575 640 660 609 660 570"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect x="24" y="24" width="464" height="464" rx="104" fill="#0a5ad0"/>
+  <path d="M206 190V300" stroke="#a9ccff" stroke-width="20" stroke-linecap="round" fill="none"/>
+  <g transform="translate(206 178) rotate(-115) scale(0.8)">
+    <path d="M-22 0H22V62C22 84 70 96 70 146V168A22 22 0 0 1 48 190H-48A22 22 0 0 1-70 168V146C-70 96-22 84-22 62Z" fill="#ffffff"/>
   </g>
-  <!-- refresh badge -->
-  <circle cx="700" cy="690" r="165" fill="#ffffff"/>
-  <g fill="none" stroke="url(#arrow)" stroke-width="40" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M625 650 A 85 85 0 0 1 778 640"/>
-    <path d="M775 730 A 85 85 0 0 1 622 740"/>
-  </g>
-  <g fill="#0fa69d">
-    <path d="M800 600 L 800 670 L 735 650 Z"/>
-    <path d="M600 780 L 600 710 L 665 730 Z"/>
-  </g>
+  <path d="M116 312V396C116 418 156 436 206 436S296 418 296 396V312Z" fill="#ffffff"/>
+  <ellipse cx="206" cy="312" rx="90" ry="28" fill="#a9ccff"/>
+  <path d="M116 356C116 378 156 394 206 394S296 378 296 356" stroke="#0a5ad0" stroke-width="10" fill="none"/>
 </svg>

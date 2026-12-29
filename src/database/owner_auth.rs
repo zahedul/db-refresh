@@ -12,7 +12,7 @@ use tokio::sync::oneshot;
 use crate::constants::TOUCH_ID_CANCELLATION_CODES;
 use crate::error::AppError;
 
-/// Shows the system Touch ID prompt: "DB Refresh is trying to <reason>."
+/// Shows the system Touch ID prompt: "Decant is trying to <reason>."
 pub async fn confirm_device_owner(reason: &str) -> Result<(), AppError> {
     let (result_sender, result_receiver) = oneshot::channel();
     // The reply block is `Fn`, but the sender can be used once; the Mutex<Option> lets
